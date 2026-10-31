@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from .backlog import parse_backlog, render_backlog
+from .backlog import backlog_lock, parse_backlog, render_backlog
 from .claude import ClaudeClient, extract_json
 from .codex import CodexClient
 from .providers import create_client
@@ -268,8 +268,12 @@ class Orchestrator:
 
     def _sync_backlog(self, *, commit_integration: bool = False) -> None:
         assert self.state is not None
-        # BACKLOG.md is manager-owned. Mirror state to the user's checkout and integration worktree.
-        render_backlog(self.repo / self.config.backlog_file, self.state.tasks)
+        # This run owns its saved tasks. Preserve newly queued tasks in the user's
+        # backlog without admitting them into the current run or integration branch.
+        path = self.repo / self.config.backlog_file
+        with backlog_lock(self.repo):
+            pending = parse_backlog(path) if path.exists() else {}
+            render_backlog(path, {**pending, **self.state.tasks})
         integration = Path(self.state.integration_worktree)
         if integration.exists():
             render_backlog(integration / self.config.backlog_file, self.state.tasks)

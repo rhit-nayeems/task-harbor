@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.1
+
+- Prevent dashboard setup from falling back to CLI input prompts in a real terminal. Missing acceptance criteria now show a validation error in the form.
+- Add a regression test that simulates an attached terminal and rejects any attempt to read from stdin during form submission.
+- Preserve tasks queued after a run starts when synchronizing the backlog, without admitting them into that run.
+- Serialize task additions and manager updates, and write backlog files atomically to prevent lost or partial updates.
+
 ## 0.9.0
 
 - Collect a first task and acceptance criteria during interactive setup; add tasks with `add-task` without editing Markdown.

@@ -97,7 +97,7 @@ class ProjectSetup(ModalScreen):
                     title=title or None, accept=self.query_one("#setup-criteria", TextArea).text.splitlines() if title else None)
                 output = io.StringIO()
                 with contextlib.redirect_stdout(output):
-                    setup(self.repo, args)
+                    setup(self.repo, args, interactive=False)
                 self.dismiss(output.getvalue())
             except (OSError, ValueError, RuntimeError) as exc:
                 self.query_one("#setup-error", Static).update(str(exc))

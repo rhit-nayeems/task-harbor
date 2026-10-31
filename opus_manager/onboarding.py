@@ -7,7 +7,7 @@ import tempfile
 from dataclasses import asdict
 from pathlib import Path
 
-from .backlog import parse_backlog, render_backlog, write_template
+from .backlog import backlog_lock, parse_backlog, render_backlog, write_template
 from .config import Config
 from .evidence import change_evidence
 from .gitops import ensure_local_exclude, ensure_repo, git, head
@@ -15,7 +15,7 @@ from .models import BacklogTask, ManagerState, TaskStatus
 from .offline import read_config
 from .preflight import suggestions
 from .reporting import review_summary, run_report, write_html
-from .state import atomic_write_json, save_state
+from .state import atomic_write_json, atomic_write_text, save_state
 from .verification import run_checks
 
 
@@ -35,7 +35,12 @@ def existing_tasks(path: Path):
     return parse_backlog(path)
 
 
-def append_task(path: Path, task: BacklogTask) -> None:
+def append_task(path: Path, task: BacklogTask, *, repo: Path | None = None) -> None:
+    with backlog_lock(repo or path.parent):
+        _append_task_locked(path, task)
+
+
+def _append_task_locked(path: Path, task: BacklogTask) -> None:
     existing = path.read_text(encoding="utf-8") if path.exists() else "# Backlog\n"
     if task.task_id in existing_tasks(path):
         raise ValueError(f"Task already exists: {task.task_id}")
@@ -44,7 +49,7 @@ def append_task(path: Path, task: BacklogTask) -> None:
         render_backlog(rendered, {task.task_id: task})
         block = "## " + rendered.read_text(encoding="utf-8").split("## ", 1)[1]
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(existing.rstrip() + "\n\n" + block, encoding="utf-8")
+    atomic_write_text(path, existing.rstrip() + "\n\n" + block)
 
 
 def next_task_id(path: Path) -> str:
@@ -76,18 +81,18 @@ def add_task(repo: Path, args) -> int:
     ensure_repo(repo)
     path = repo / read_config(repo).backlog_file
     task = collect_task(args, sys.stdin.isatty(), next_task_id(path))
-    append_task(path, task)
+    append_task(path, task, repo=repo)
     print(f"Added {task.task_id} to {path}. Existing runs keep their saved requirements.")
     print("Next: task-harbor check. Commit project changes and run preflight --run-checks before manage.")
     return 0
 
 
-def setup(repo: Path, args) -> int:
+def setup(repo: Path, args, *, interactive: bool | None = None) -> int:
     ensure_repo(repo)
     cfg = read_config(repo)  # Reading an existing configuration must not migrate it yet.
     path = repo / ".manager/config.json"
     existing = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
-    interactive = sys.stdin.isatty()
+    interactive = sys.stdin.isatty() if interactive is None else interactive
 
     def choose(value, question, default=None):
         if value is not None:
@@ -130,7 +135,7 @@ def setup(repo: Path, args) -> int:
     if configured.manager_dir != ".manager":
         ensure_local_exclude(repo, configured.manager_dir)
     if task:
-        append_task(backlog, task)
+        append_task(backlog, task, repo=repo)
     elif not backlog.exists():
         backlog.parent.mkdir(parents=True, exist_ok=True)
         write_template(backlog)

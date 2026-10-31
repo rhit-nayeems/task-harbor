@@ -1,9 +1,47 @@
 from __future__ import annotations
 
 import re
+import os
+import time
+from contextlib import contextmanager
 from pathlib import Path
 
 from .models import BacklogTask, Priority, TaskStatus
+from .state import atomic_write_text
+
+
+@contextmanager
+def backlog_lock(repo: Path):
+    """Serialize tool-owned read/modify/write operations across processes."""
+    path = repo / ".manager" / "backlog.lock"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a+b") as handle:
+        if path.stat().st_size == 0:
+            handle.write(b"\0")
+            handle.flush()
+        deadline = time.monotonic() + 5
+        while True:
+            try:
+                handle.seek(0)
+                if os.name == "nt":
+                    import msvcrt
+                    msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+                else:
+                    import fcntl
+                    fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except OSError as exc:
+                if time.monotonic() >= deadline:
+                    raise RuntimeError("Backlog is busy; retry after the current update finishes.") from exc
+                time.sleep(.02)
+        try:
+            yield
+        finally:
+            handle.seek(0)
+            if os.name == "nt":
+                msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
 
 TASK_RE = re.compile(r"^##\s+([A-Za-z0-9_.-]+)\s*[—-]\s*(.+?)\s*$")
 FIELD_RE = re.compile(r"^-\s+\*\*(.+?):\*\*\s*(.*?)\s*$")
@@ -106,7 +144,7 @@ def render_backlog(path: Path, tasks: dict[str, BacklogTask]) -> None:
             f"- **Next action:** {t.next_action or '—'}",
             "",
         ])
-    path.write_text("\n".join(parts).rstrip() + "\n", encoding="utf-8")
+    atomic_write_text(path, "\n".join(parts).rstrip() + "\n")
 
 
 def write_template(path: Path) -> None:

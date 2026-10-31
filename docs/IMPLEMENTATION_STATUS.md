@@ -1,4 +1,4 @@
-# Implementation status: 0.9.0
+# Implementation status: 0.9.1
 
 This tracks the engineering work proposed after the YC discussion. It does not
 establish traction or predict admission to an accelerator.
@@ -26,5 +26,19 @@ establish traction or predict admission to an accelerator.
 Tests use simulated providers where agent responses are needed. Demo behavior
 and synthetic test results must not be presented as customer or live-agent results.
 
+The 0.9.1 audit found and fixed a dashboard validation bug that the original
+headless tests missed: an attached terminal could cause a missing-criteria form
+submission to request CLI input. Dashboard setup now explicitly disables input
+prompts, and a terminal-attached regression test checks this behavior. This
+checklist records implementation and specific validation; it is not proof that
+the software contains no other defects.
+
+The same audit reproduced task loss when a run synchronized its saved task list
+after a new task had been added. Synchronization now retains queued tasks in the
+working backlog, while the active run and its integration branch keep their
+original task set. Tool-owned additions and synchronization share a file lock;
+backlog writes are atomic. Regression tests cover preservation and concurrent
+updates. Manual editor changes do not participate in that lock.
+
 For release artifacts and the exact source revision, see the
-[0.9.0 release](https://github.com/rhit-nayeems/task-harbor/releases/tag/v0.9.0).
+[0.9.1 release](https://github.com/rhit-nayeems/task-harbor/releases/tag/v0.9.1).

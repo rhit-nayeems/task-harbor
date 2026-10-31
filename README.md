@@ -45,6 +45,8 @@ Add another task interactively, without editing Markdown:
 task-harbor add-task
 ```
 
+Tasks added after a run starts stay queued for a future run.
+
 Or edit `BACKLOG.md` directly:
 
 ```markdown

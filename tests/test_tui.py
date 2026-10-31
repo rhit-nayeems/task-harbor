@@ -141,6 +141,30 @@ def test_setup_cancel_and_invalid_input_do_not_write(tmp_path):
     asyncio.run(check())
 
 
+def test_dashboard_missing_criteria_never_reads_terminal_input(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from test_orchestrator_integration import init_repo
+    repo = tmp_path / "repo"
+    init_repo(repo)
+    monkeypatch.setattr("sys.stdin", SimpleNamespace(isatty=lambda: True))
+    def unexpected_input(*args):
+        raise RuntimeError("Dashboard attempted a blocking terminal prompt")
+    monkeypatch.setattr("builtins.input", unexpected_input)
+
+    async def check():
+        app = HarborApp(repo)
+        async with app.run_test(size=(100, 40)) as pilot:
+            await pilot.click("#setup")
+            await pilot.pause()
+            app.screen.query_one("#setup-task-title", Input).value = "Handle empty input"
+            app.screen.query_one("#setup-checks", TextArea).load_text("python -m unittest")
+            await pilot.click("#setup-save")
+            await pilot.pause()
+            assert "acceptance criterion" in str(app.screen.query_one("#setup-error", Static).render())
+            assert not (repo / ".manager/config.json").exists()
+    asyncio.run(check())
+
+
 def test_confirm_launch_and_discover_new_run(tmp_path, monkeypatch):
     from types import SimpleNamespace
     from opus_manager.config import Config

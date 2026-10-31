@@ -24,6 +24,39 @@ def make_manager(tmp_path: Path, tasks: dict[str, BacklogTask]) -> Orchestrator:
     return Orchestrator(repo, Config(), "recovery", state=state)
 
 
+def test_sync_keeps_new_tasks_queued_for_future_runs(tmp_path):
+    from opus_manager.backlog import parse_backlog
+    from opus_manager.onboarding import append_task, new_task
+    manager = make_manager(tmp_path, {"CURRENT": BacklogTask("CURRENT", "Current work", acceptance_criteria=["works"])})
+    manager._sync_backlog()
+    path = manager.repo / manager.config.backlog_file
+    append_task(path, new_task("QUEUED", "Future work", ["Future behavior works"]))
+    manager.state.tasks["CURRENT"].status = TaskStatus.QA
+    manager._sync_backlog()
+    tasks = parse_backlog(path)
+    assert tasks["QUEUED"].acceptance_criteria == ["Future behavior works"]
+    assert tasks["CURRENT"].status == TaskStatus.QA
+    assert "QUEUED" not in manager.state.tasks
+    assert "QUEUED" not in parse_backlog(Path(manager.state.integration_worktree) / manager.config.backlog_file)
+
+
+def test_concurrent_task_additions_and_sync_do_not_lose_tasks(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from opus_manager.backlog import parse_backlog
+    from opus_manager.onboarding import append_task, new_task
+    manager = make_manager(tmp_path, {"CURRENT": BacklogTask("CURRENT", "Current", acceptance_criteria=["works"])})
+    manager._sync_backlog()
+    path = manager.repo / manager.config.backlog_file
+    def add(index):
+        append_task(path, new_task(f"NEXT-{index}", f"Task {index}", ["works"]), repo=manager.repo)
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        futures = [pool.submit(add, index) for index in range(10)]
+        futures += [pool.submit(manager._sync_backlog) for _ in range(10)]
+        for future in futures:
+            future.result()
+    assert set(parse_backlog(path)) == {"CURRENT", *(f"NEXT-{index}" for index in range(10))}
+
+
 def test_resume_recovers_inflight_states_to_idempotent_work(tmp_path: Path):
     tasks = {
         "PLAN": BacklogTask("PLAN", "Planning", status=TaskStatus.PLANNING),
