@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Open review-ready tickets in the workspace with an evidence summary: checks passed, criteria with evidence, files changed, and a list of what needs attention. Show flagged and larger files first in the diff.
+- Pause new work while `review_queue_limit` completed changes (default 3) await human review. The workspace queue shows how many are waiting.
+- Add `task-harbor ledger`: human minutes, agent calls, and reported cost per accepted change across all runs, counting attempts that were not accepted.
+- Have the implementer ask one question with up to three suggested answers. The workspace offers them as one-click answers, and `questions` lists them.
 - Store project memory once per run and start every agent call with the same memory block, so providers can reuse their prompt cache. Tasks no longer carry a copy of the memory.
 - Replace the free-form task `metadata` dictionary with typed fields for the task agreement, recovery mode, block reason, revision, handoff, and failure tracking. Run files saved by earlier versions still load.
 - Plan and implement each task in one agent session. Remove the parallel planners, the plan-review agent, plan rework, and plan re-review after other tasks merge. A task now typically takes two model calls: the implementer and independent QA. The implementer's plan and acceptance mapping are saved under `plans/`.

@@ -65,6 +65,8 @@ Record your review outcome separately from model QA:
    task-harbor feedback --run-id RUN_ID --task TASK_ID --outcome accepted --minutes 5
 Add --supervision-minutes and --repair-minutes to measure total active effort.
 Omitted values are unknown. Avoid counting the same minutes in multiple entries.
+   task-harbor ledger   (minutes, calls, and cost per accepted change)
+New tasks wait while review_queue_limit changes (default 3) await your decision.
 Compare against a direct agent with an operator-written task manifest:
    task-harbor pilot compare --manifest comparison.json --output prepared
 Preparation calls no models. Add --live with a new output folder to run both arms.

@@ -58,6 +58,13 @@ function renderQueue() {
   const search = $("search").value.trim().toLowerCase();
   const rows = state?.rows ?? [];
   $("queue-count").textContent = `${rows.length} ${rows.length === 1 ? "ticket" : "tickets"}`;
+  const ledger = state?.ledger;
+  const waiting = ledger?.awaiting_review?.length ?? 0;
+  const parts = [];
+  if (waiting) parts.push(`${waiting} awaiting your review${state.review_queue_limit ? ` (new work pauses at ${state.review_queue_limit})` : ""}`);
+  if (ledger?.accepted) parts.push(`${ledger.human_minutes_per_accepted_change.toFixed(1)} min per accepted change`);
+  $("ledger").textContent = parts.join(" · ");
+  $("ledger").hidden = !parts.length;
   const filters = { all: "All", attention: "Attention", review: "Review", active: "Running", queued: "Queued", waiting: "Waiting", done: "Done" };
   setHTML("filters", Object.entries(filters).filter(([key]) => key === "all" || key === filter || rows.some((row) => row.category === key))
     .map(([key, name]) => toggle(key, name, filter === key, "filter")).join(""));
@@ -108,11 +115,12 @@ function questionsCard(item) {
   const questions = Object.entries(item.questions ?? {});
   if (!questions.length) return "";
   return card("Questions for you", `<div class="card-body" id="questions">${questions.map(([key, question]) =>
-    `<div class="question"><span>${escape(question)}</span>${!item.active ? `<button type="button" class="button secondary" data-action="answer" data-question="${escape(key)}">Answer</button>` : ""}</div>`
+    `<div class="question"><span>${escape(question)}${(item.question_options?.[key] ?? []).length
+      ? `<span class="micro muted question-options">Suggested: ${item.question_options[key].map(escape).join(" · ")}</span>` : ""}</span>${!item.active ? `<button type="button" class="button secondary" data-action="answer" data-question="${escape(key)}">Answer</button>` : ""}</div>`
   ).join("")}</div>`, `<span class="micro muted">${questions.length} open</span>`);
 }
 
-function reviewCard(item) {
+function reviewCard(item, actions = true) {
   if (item.status !== "COMPLETE" && !item.reviews?.length) return "";
   const reviews = [...(item.reviews ?? [])].reverse();
   const history = reviews.map((review) => {
@@ -126,7 +134,7 @@ function reviewCard(item) {
   const canReview = item.can_review;
   const empty = canReview ? "No decision recorded for this ticket." : "Review requires evidence for a completed checkpoint.";
   return card("Human review", `<div class="card-body">${history || `<p>${empty}</p>`}</div>`,
-    canReview ? `<div class="onboarding-actions">${item.review === "accepted" ? actionButton("remember", "Save lesson") : ""}${actionButton("feedback", "Record decision")}</div>` : "");
+    canReview && actions ? `<div class="onboarding-actions">${item.review === "accepted" ? actionButton("remember", "Save lesson") : ""}${actionButton("feedback", "Record decision")}</div>` : "");
 }
 
 function prerequisiteCard(item) {
@@ -156,8 +164,45 @@ function prerequisiteCard(item) {
       `<h4 class="related-heading">${title}</h4><ul class="related-tickets">${content}</ul>`).join("")}</div>`)}</div>`;
 }
 
+function reviewFlags(item, matches) {
+  const flags = [];
+  if (!matches) flags.push("Evidence does not match the current checkpoint. Do not accept until it is re-verified.");
+  if (!(item.checks ?? []).length) flags.push("No executed checks were recorded.");
+  (item.acceptance_criteria ?? []).forEach((criterion, i) => {
+    const entry = item.acceptance?.find((e) => e.criterion_id === `AC-${i + 1}` || e.criterion === criterion);
+    if (!entry || entry.status !== "PASS" || !entry.evidence) flags.push(`AC-${i + 1} has no passing evidence: ${criterion}`);
+  });
+  for (const file of item.files ?? []) for (const warning of file.warnings ?? []) flags.push(`${file.path}: ${warning}`);
+  for (const risk of item.risks ?? []) flags.push(String(risk));
+  return flags;
+}
+
+function reviewSummaryCard(item, matches) {
+  const checks = item.checks ?? [];
+  const passed = checks.filter((check) => check.exit_code === 0 && !check.timed_out).length;
+  const criteria = item.acceptance_criteria ?? [];
+  const proven = criteria.filter((criterion, i) => {
+    const entry = item.acceptance?.find((e) => e.criterion_id === `AC-${i + 1}` || e.criterion === criterion);
+    return matches && entry?.status === "PASS" && entry.evidence;
+  }).length;
+  const files = item.files ?? [];
+  const flagged = files.filter((file) => file.warnings?.length).length;
+  const flags = reviewFlags(item, matches);
+  const facts = [
+    `${passed} of ${checks.length} checks passed`,
+    `${proven} of ${criteria.length} criteria with evidence`,
+    `${files.length} ${files.length === 1 ? "file" : "files"} changed${flagged ? `, ${flagged} flagged` : ""}`,
+  ];
+  const body = `<p class="review-verdict">${facts.map(escape).join(" · ")}</p>
+    ${flags.length ? `<h4 class="related-heading">Needs your attention</h4><ul class="review-flags">${flags.map((flag) => `<li>${escape(flag)}</li>`).join("")}</ul>`
+      : '<p class="micro muted">No flags. Passing checks still do not prove correctness; read the diff before accepting.</p>'}`;
+  return card("Ready for your review", `<div class="card-body">${body}</div>`,
+    item.can_review ? `<div class="onboarding-actions">${actionButton("feedback", "Record decision", true)}${actionButton("show-changes", "Read the diff")}</div>` : "");
+}
+
 function overview(item) {
   const matches = item.checkpoint && item.evidence_commit === item.checkpoint;
+  const reviewing = item.category === "review" && item.status === "COMPLETE";
   const pending = item.blocked || item.draft_error || (!item.active && item.category === "attention" ? item.stop_reason : "");
   const checks = item.checks ?? [];
   const passed = checks.filter((check) => check.exit_code === 0 && !check.timed_out).length;
@@ -165,22 +210,29 @@ function overview(item) {
     const entry = item.acceptance?.find((e) => e.criterion_id === `AC-${i + 1}` || e.criterion === criterion);
     return checkRow(escape(criterion), entry?.evidence ? escape(entry.evidence) : "", !matches || !entry ? null : entry.status === "PASS" ? true : entry.status === "FAIL" ? false : null);
   }).join("");
-  return `<div class="stack">
-    ${questionsCard(item)}
-    ${item.description ? card("Description", `<div class="card-body"><p class="review-note">${escape(item.description)}</p></div>`) : ""}
-    ${prerequisiteCard(item)}
-    ${pending && !Object.keys(item.questions ?? {}).length ? `<div class="callout"><span aria-hidden="true">!</span><div>${escape(pending)}</div></div>` : ""}
-    ${card("Verification", `<div class="card-body">${item.summary ? `<p>${escape(item.summary)}</p>` : ""}${checks.length ?
+  const description = item.description ? card("Description", `<div class="card-body"><p class="review-note">${escape(item.description)}</p></div>`) : "";
+  const verification = card("Verification", `<div class="card-body">${item.summary ? `<p>${escape(item.summary)}</p>` : ""}${checks.length ?
       checks.map((check) => checkDetails(check, matches)).join("") :
       '<p>No executed checks recorded yet.</p>'}</div>`,
-      checks.length ? `<span class="micro muted">${matches ? `${passed} of ${checks.length} passed` : "Earlier checkpoint"}</span>` : "")}
-    ${card("Acceptance criteria", `<div class="card-body">${acceptance || '<p>No acceptance criteria recorded.</p>'}</div>`)}
-    ${item.review_revision ? card(`Revision ${escape(item.review_revision.number)}`,
+      checks.length ? `<span class="micro muted">${matches ? `${passed} of ${checks.length} passed` : "Earlier checkpoint"}</span>` : "");
+  const criteria = card("Acceptance criteria", `<div class="card-body">${acceptance || '<p>No acceptance criteria recorded.</p>'}</div>`);
+  const revision = item.review_revision ? card(`Revision ${escape(item.review_revision.number)}`,
       `<div class="card-body">${checkRow(escape(item.review_revision.note), escape(item.revision_verification?.evidence),
-        matches && item.revision_verification ? item.revision_verification.status === "PASS" : null)}</div>`) : ""}
-    ${item.risks?.length ? card("Open risks", `<div class="card-body">${item.risks.map((risk) => `<p>${escape(risk)}</p>`).join("")}</div>`) : ""}
-    ${reviewCard(item)}
-  </div>`;
+        matches && item.revision_verification ? item.revision_verification.status === "PASS" : null)}</div>`) : "";
+  const risks = item.risks?.length && !reviewing ? card("Open risks", `<div class="card-body">${item.risks.map((risk) => `<p>${escape(risk)}</p>`).join("")}</div>`) : "";
+  // Review-ready tickets lead with the evidence a reviewer needs; other tickets lead with the work itself.
+  const sections = reviewing
+    ? [reviewSummaryCard(item, matches), revision, criteria, verification, description, prerequisiteCard(item), reviewCard(item, false)]
+    : [questionsCard(item), description, prerequisiteCard(item),
+       pending && !Object.keys(item.questions ?? {}).length ? `<div class="callout"><span aria-hidden="true">!</span><div>${escape(pending)}</div></div>` : "",
+       verification, criteria, revision, risks, reviewCard(item)];
+  return `<div class="stack">${sections.join("")}</div>`;
+}
+
+function byReviewRisk(files) {
+  // Flagged files first, then the largest diffs, so attention goes where risk is highest.
+  return [...files].sort((a, b) => (b.warnings?.length ?? 0) - (a.warnings?.length ?? 0)
+    || String(b.diff ?? "").length - String(a.diff ?? "").length);
 }
 
 function diffFiles(files, expandFirst) {
@@ -197,7 +249,7 @@ function changes(item) {
   if (!item.files?.length && !item.revision_files?.length) return '<p class="message">No verified diff has been recorded for this ticket.</p>';
   const checkpoint = `<code class="micro muted">${escape(item.evidence_commit?.slice(0, 10) || "")}</code>`;
   const delta = item.revision_files?.length ? card("Changes since your review", diffFiles(item.revision_files, true), checkpoint) : "";
-  const full = item.files?.length ? card("Full ticket diff", diffFiles(item.files, !delta), checkpoint) : "";
+  const full = item.files?.length ? card("Full ticket diff", diffFiles(byReviewRisk(item.files), !delta), checkpoint) : "";
   return `<div class="stack">${delta}${full}</div>`;
 }
 
@@ -218,7 +270,7 @@ function context(item) {
     `<div class="review-entry"><strong>${escape(question)}</strong><p class="review-note">${escape(answers?.[key] || "Awaiting answer")}</p></div>`
   ).join("");
   return `<div class="stack">
-    ${card("Approved plan", item.plan ? `<pre>${escape(item.plan)}</pre>` : '<p class="empty">An approved plan will appear here.</p>')}
+    ${card("Implementer's plan", item.plan ? `<pre>${escape(item.plan)}</pre>` : '<p class="empty">The implementer\'s plan and acceptance mapping appear here after its first attempt.</p>')}
     ${clarifications ? card("Clarifications", `<div class="card-body">${clarifications}</div>`) : ""}
     ${Object.keys(contract).length ? card("Task agreement", `<pre>${escape(JSON.stringify(contract, null, 2))}</pre>`) : ""}
     ${item.project_memory ? card("Project memory for this run", `<pre>${escape(item.project_memory)}</pre>`) : ""}
@@ -1278,8 +1330,17 @@ function runAction(action, questionId, source) {
   } else if (action === "answer") {
     const question = item.questions?.[questionId];
     if (!question) { refresh(); return; }
-    showDialog("Answer question", `<p class="message">${escape(question)}</p><label>Your answer<textarea name="text" required></textarea></label>`, "Save answer",
+    const options = item.question_options?.[questionId] ?? [];
+    showDialog("Answer question", `<p class="message">${escape(question)}</p>
+      ${options.length ? `<div class="option-buttons" role="group" aria-label="Suggested answers">${options.map((option, i) =>
+        `<button type="button" class="button secondary" data-option="${i}">${escape(option)}</button>`).join("")}</div>` : ""}
+      <label>Your answer<textarea name="text" required></textarea></label>`, "Save answer",
       (form) => perform({...payload, question: questionId, expected_question: question, text: form.get("text").trim()}));
+    $("dialog-body").querySelectorAll("[data-option]").forEach((button) => button.addEventListener("click", () => {
+      const text = $("dialog-body").querySelector("textarea[name=text]");
+      text.value = options[Number(button.dataset.option)];
+      text.focus();
+    }));
   } else if (action === "feedback") {
     showDialog("Record review", `<p class="message">Save a local decision for checkpoint <code>${escape(item.checkpoint.slice(0, 12))}</code>.</p>
       <label>Decision<select name="outcome" required><option value="">Choose a decision</option><option value="accepted">Accept</option><option value="needs_changes">Request changes</option><option value="rejected">Reject</option></select></label>

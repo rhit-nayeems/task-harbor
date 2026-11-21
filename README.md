@@ -142,6 +142,27 @@ task-harbor resume --run-id RUN_ID
 
 The review report contains task evidence and verification results. Inspect the
 changes on `manager/integration/RUN_ID` before merging into your own branch.
+
+In the workspace, a ticket ready for review opens with a summary: how many checks
+passed, how many acceptance criteria have evidence, how many files changed, and a
+list of anything that needs your attention, such as missing evidence, flagged
+files, or recorded risks. The diff lists flagged and larger files first.
+
+Unreviewed changes are the bottleneck, so Harbor stops starting new tasks while
+`review_queue_limit` completed changes (default 3) wait for your decision. Record
+feedback, then resume. Set the limit to `null` to turn this off.
+
+Record your decision with minutes spent, then see the effort behind each accepted
+change, counting attempts that were rejected or abandoned:
+
+```sh
+task-harbor feedback --run-id RUN_ID --task TASK_ID --outcome accepted --minutes 5 --supervision-minutes 2 --repair-minutes 0
+task-harbor ledger
+```
+
+When a task leaves out a decision that would change the result, the implementer
+asks one question with up to three suggested answers instead of guessing. The
+task waits until you answer with `task-harbor answer` or in the workspace.
 `draft-pr` exports Markdown for a completed task with evidence for its saved
 checkpoint. Review the body and check the destination PR's head before using it.
 

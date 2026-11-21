@@ -6,7 +6,8 @@ from pathlib import Path
 
 
 def validate_contract(value: dict, criteria_count: int | None = None) -> dict:
-    allowed = {"risk", "out_of_scope", "constraints", "allowed_paths", "questions", "answers", "acceptance_checks", "reproduction_commands"}
+    allowed = {"risk", "out_of_scope", "constraints", "allowed_paths", "questions", "answers", "options",
+               "acceptance_checks", "reproduction_commands"}
     if not isinstance(value, dict) or set(value) - allowed:
         raise ValueError("Unknown contract fields")
     if value.get("risk", "normal") not in {"low", "normal", "high"}:
@@ -21,6 +22,11 @@ def validate_contract(value: dict, criteria_count: int | None = None) -> dict:
             raise ValueError(f"Contract {key} must map IDs to nonempty text")
     if set(value.get("answers", {})) - set(value.get("questions", {})):
         raise ValueError("Answers must refer to known question IDs")
+    options = value.get("options", {})
+    if (not isinstance(options, dict) or set(options) - set(value.get("questions", {}))
+            or any(not isinstance(v, list) or len(v) > 3 or any(not isinstance(x, str) or not x.strip() for x in v)
+                   for v in options.values())):
+        raise ValueError("Contract options must map known question IDs to at most three suggested answers")
     checks = value.get("acceptance_checks", {})
     if not isinstance(checks, dict):
         raise ValueError("acceptance_checks must map AC IDs to command lists")

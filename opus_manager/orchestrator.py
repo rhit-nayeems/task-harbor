@@ -49,6 +49,7 @@ from .contracts import load_contracts, validate_contract, unanswered
 from .evidence import change_evidence, review_chunks, failure_signature
 from .revisions import source_changed
 from .recall import load_lessons, recall_lessons
+from .ledger import awaiting_review
 
 
 class ManagerError(RuntimeError):
@@ -461,6 +462,8 @@ class Orchestrator:
                      if t.status in {TaskStatus.UNPLANNED, TaskStatus.READY} and not t.blocked]
             ready.sort(key=lambda t: (PRIORITY_ORDER[t.priority], t.task_id))
             if ready:
+                if ready[0].status == TaskStatus.UNPLANNED:
+                    self._check_review_queue()
                 # One task at a time: each starts from the current integration branch, so there are
                 # no stale plans to revalidate and no cross-task integration races.
                 self._execute_task(ready[0])
@@ -477,6 +480,17 @@ class Orchestrator:
                 self._event("RUN_STOPPED", reason=self.state.stop_reason)
                 self._persist()
                 return
+
+    def _check_review_queue(self) -> None:
+        """Backpressure: unreviewed agent changes are the bottleneck, so stop adding to the pile."""
+        limit = self.config.review_queue_limit
+        if limit is None:
+            return
+        waiting = awaiting_review(self.paths.manager_root / "runs", self.state)
+        if len(waiting) >= limit:
+            self._event("REVIEW_QUEUE_FULL", waiting=waiting, limit=limit)
+            raise RunStopped(f"Review queue full: {len(waiting)} completed changes await human review "
+                             f"({', '.join(waiting)}). Record feedback on them, then resume.")
 
     def _refresh_blocking(self) -> None:
         assert self.state is not None
@@ -522,7 +536,8 @@ class Orchestrator:
             reply = extract_json(text)
         except Exception:
             return False
-        questions = reply.get("questions")
+        questions = reply.get("questions") if "question" not in reply else [reply.get("question")]
+        options = reply.get("options") if "question" in reply else None
         if (str(reply.get("status", "")).upper() != "NEEDS_CLARIFICATION" or changed_paths(worktree)
                 or not isinstance(questions, list) or not questions
                 or any(not isinstance(q, str) or not q.strip() for q in questions)):
@@ -533,6 +548,9 @@ class Orchestrator:
             while f"Q-{index}" in stored:
                 index += 1
             stored[f"Q-{index}"] = question.strip()
+        suggestions = [o.strip() for o in options if isinstance(o, str) and o.strip()][:3] if isinstance(options, list) else []
+        if suggestions:
+            t.contract.setdefault("options", {})[f"Q-{index}"] = suggestions
         t.status = TaskStatus.UNPLANNED
         t.owner = None
         t.implementer_session_id = None

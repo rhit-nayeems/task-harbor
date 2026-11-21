@@ -22,6 +22,7 @@ the manager before editing them. Missing settings use the defaults in
 | `final_code_review` | `false` | Review a remaining partial batch when the run ends |
 | `keep_task_worktrees` | `true` | Keep task worktrees for inspection |
 | `agent_cli_memory` | `false` | Let launched agents use the CLI's own self-written memory |
+| `review_queue_limit` | `3` | Stop starting new tasks while this many completed changes await human review; `null` turns it off |
 
 Priorities, in order: `blocker`, `critical_bug`, `high_risk`, `core`, `low_risk`,
 `polish`. Dependencies must be complete before a task can start.

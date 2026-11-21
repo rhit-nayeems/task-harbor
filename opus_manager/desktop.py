@@ -27,6 +27,7 @@ from .desktop_actions import cli_command, launch_run
 from .gitops import ensure_repo, git
 from .github_issues import read_project_issues
 from .issue_content import issue_draft
+from .ledger import summary as ledger_summary, ticket_ledger
 from .memory import memory_revision, project_memory, save_memory
 from .models import TaskStatus
 from .offline import read_config, readiness
@@ -304,6 +305,7 @@ class Workspace:
                     "claim": state.human_takeover, "integration_branch": state.integration_branch,
                     "contract": item["contract"],
                     "questions": unanswered(item["contract"]),
+                    "question_options": item["contract"].get("options", {}),
                     "project_memory": state.project_memory,
                     "recalled_lessons": task.recalled_lessons,
                     "reviews": reviews[-12:], "current_review": current_review, "can_review": can_review,
@@ -320,8 +322,10 @@ class Workspace:
             if process.poll() is not None:
                 recent_job = {"code": process.returncode,
                               "message": log.read_text(encoding="utf-8", errors="replace")[-1500:]}
+        ledger = ledger_summary(ticket_ledger(runs))
         return {"project": repo.name, "branch": branch, "path": str(repo), "rows": rows, "detail": detail,
-                "demo": False, "recent_job": recent_job, "native": self.pick_folder is not None,
+                "ledger": {key: ledger[key] for key in ("accepted", "awaiting_review", "human_minutes_per_accepted_change")},
+                "review_queue_limit": cfg.review_queue_limit, "demo": False, "recent_job": recent_job, "native": self.pick_folder is not None,
                 "setup_required": not (repo / ".manager/config.json").is_file() or not cfg.verification_commands}
 
     def _roadmap_action(self, data, repo, cfg, runs):

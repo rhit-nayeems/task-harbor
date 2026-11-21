@@ -40,9 +40,9 @@ def implement(t: BacklogTask) -> str:
 Task:
 {task_context(t)}
 
-First inspect the repository and decide on an approach. If a material decision is missing from the task and reasonable answers would change the result, do not edit any files. Reply with ONLY JSON and stop:
-{{"status":"NEEDS_CLARIFICATION","questions":["one concise question per decision"]}}
-Do not invent the answers.
+First inspect the repository and decide on an approach. If a material decision is missing from the task and reasonable answers would change the result, do not edit any files. Ask the one question whose answer matters most, with up to three likely answers the operator can pick from, then stop. Reply with ONLY JSON:
+{{"status":"NEEDS_CLARIFICATION","question":"one concise question","options":["likely answer", "another likely answer"]}}
+Do not invent the answer, and do not ask about details you can settle from the repository.
 
 Otherwise implement the task to production quality. Keep the change focused on the task. When the repository contradicts an assumption in the task, follow the repository and the acceptance criteria, and say so in your summary.
 

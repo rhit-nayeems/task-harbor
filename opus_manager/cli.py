@@ -67,6 +67,8 @@ Python fallback: python -m task_harbor
     roadmap.add_argument("--write-ids", action="store_true", help="Show a diff, then add harbor-id markers to items")
     roadmap.add_argument("--queue-ready", action="store_true", help="Queue ready, non-duplicate items and their prerequisites")
     roadmap.add_argument("--yes", action="store_true", help="Confirm without prompting")
+    ledger = sub.add_parser("ledger", help="Human minutes, agent calls, and cost per accepted change; no model calls")
+    ledger.add_argument("--json", action="store_true")
     lint = sub.add_parser("lint", help="Check unplanned tickets for agent readiness; no model calls")
     lint.add_argument("--strict", action="store_true", help="Exit 1 unless every unplanned ticket is ready")
     project = sub.add_parser("project-issues", help="List repository issues from a GitHub Projects board")
@@ -293,6 +295,9 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "roadmap":
             from .roadmap_cli import roadmap_command
             return roadmap_command(repo, args)
+        if args.command == "ledger":
+            from .ledger import ledger_command
+            return ledger_command(repo, args)
         if args.command == "lint":
             from .roadmap_cli import lint_command
             return lint_command(repo, args)

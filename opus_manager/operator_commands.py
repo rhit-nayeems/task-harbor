@@ -55,6 +55,10 @@ def run_operator_command(args, repo, cfg):
         state = load_state(run_dir / "state.json")
         print(json.dumps({t.task_id: unanswered(t.contract) for t in state.tasks.values()
                           if unanswered(t.contract)}, indent=2))
+        for t in state.tasks.values():
+            for key in unanswered(t.contract):
+                if suggestions := t.contract.get("options", {}).get(key):
+                    print(f"{t.task_id} {key} suggested answers: " + " | ".join(suggestions))
         return 0
     manager = Orchestrator.resume(repo, cfg, args.run_id)
     manager._acquire_run_lock()

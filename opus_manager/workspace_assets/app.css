@@ -264,3 +264,9 @@ dialog footer { border-top: 1px solid var(--border); justify-content: flex-end; 
   .topbar { flex-wrap: wrap; height: auto; padding-block: 8px; gap: 8px; }
   .top-actions { flex-basis: 100%; flex-wrap: wrap; margin-left: 0; }
 }
+.question-options { display: block; margin-top: 4px; }
+.option-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
+.review-verdict { margin: 0 0 8px; font-weight: 650; }
+.review-flags { margin: 6px 0 0; padding-left: 18px; color: var(--warn); }
+.review-flags li { margin: 3px 0; overflow-wrap: anywhere; }
+.ledger { margin: -8px 15px 12px; }

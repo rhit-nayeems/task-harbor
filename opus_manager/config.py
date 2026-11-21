@@ -46,6 +46,8 @@ class Config:
     # the CLI's own self-written memory, which bypasses approved lessons and can
     # leak implementer reasoning into independent QA through shared worktree memory.
     agent_cli_memory: bool = False
+    # Stop starting new tasks while this many completed changes wait for human review; null disables the cap.
+    review_queue_limit: int | None = 3
     keep_task_worktrees: bool = True
     manager_dir: str = ".manager"
     backlog_file: str = "BACKLOG.md"
@@ -76,6 +78,9 @@ class Config:
             }:
                 if type(value) is not int or value < (0 if name in nonnegative else 1):
                     raise ValueError(f"Invalid {name}: {value!r}")
+        limit = self.review_queue_limit
+        if limit is not None and (type(limit) is not int or limit < 1):
+            raise ValueError("review_queue_limit must be a positive integer or null")
         every = self.qa_passes_per_code_review
         if every is not None and (type(every) is not int or every < 1):
             raise ValueError("qa_passes_per_code_review must be a positive integer or null")
