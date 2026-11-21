@@ -58,10 +58,12 @@ Python fallback: python -m task_harbor
         command.add_argument("--task-id", help="Unique task ID, such as BUG-001")
         command.add_argument("--title", help="One small change to implement")
         command.add_argument("--accept", action="append", help="Observable acceptance criterion; repeat for multiple criteria")
-    issue = sub.add_parser("import-issue", help="Add an issue, work item, story, or task to the local backlog")
-    issue.add_argument("url", help="Full issue URL")
-    issue.add_argument("--accept", action="append", required=True,
-                       help="Observable acceptance criterion; repeat for multiple criteria")
+    issue = sub.add_parser("import-issue", help="Add an issue by URL, or every open GitHub issue with a label")
+    issue.add_argument("url", nargs="?", help="Full issue URL")
+    issue.add_argument("--accept", action="append",
+                       help="Observable acceptance criterion; repeat for multiple criteria (required with a URL)")
+    issue.add_argument("--label", help="Queue open GitHub issues with this label whose body lists acceptance criteria")
+    issue.add_argument("--limit", type=int, default=50, help="Most labeled issues to read (default 50)")
     roadmap = sub.add_parser("roadmap", help="Preview roadmap tickets with readiness and duplicates; optionally add IDs or queue")
     roadmap.add_argument("file", help="Markdown roadmap file")
     roadmap.add_argument("--write-ids", action="store_true", help="Show a diff, then add harbor-id markers to items")
@@ -290,7 +292,13 @@ def main(argv: list[str] | None = None) -> int:
             from .onboarding import add_task
             return add_task(repo, args)
         if args.command == "import-issue":
-            from .tracker_issues import import_issue
+            from .tracker_issues import import_issue, import_labeled_issues
+            if bool(args.url) == bool(args.label):
+                raise ValueError("Provide either an issue URL or --label, not both.")
+            if args.label:
+                return import_labeled_issues(repo, args.label, limit=args.limit)
+            if not args.accept:
+                raise ValueError("Provide at least one --accept criterion with an issue URL.")
             return import_issue(repo, args.url, args.accept)
         if args.command == "roadmap":
             from .roadmap_cli import roadmap_command

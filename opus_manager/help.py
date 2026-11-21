@@ -7,7 +7,9 @@ It requires checks and defaults to a 20-call run limit.
 For a new backlog, setup asks for your first task and acceptance criteria.
 Use task-harbor add-task to add another task, or New ticket in the workspace.
 Use task-harbor import-issue URL --accept "Expected behavior" to queue a tracker
-item. Use task-harbor project-issues BOARD_URL to find issues on a GitHub board.
+item, or task-harbor import-issue --label harbor to queue every open GitHub
+issue with that label. Use task-harbor project-issues BOARD_URL to find issues
+on a GitHub board.
 Use task-harbor roadmap FILE to preview roadmap tickets with readiness and
 duplicates; add --write-ids or --queue-ready to act. task-harbor lint checks
 queued tickets for agent readiness without model calls.

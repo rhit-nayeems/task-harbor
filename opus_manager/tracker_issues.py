@@ -276,10 +276,64 @@ def queue_issue(repo: Path, url: str, criteria: list[str]) -> tuple[str, bool, P
     return queue_reviewed_issue(repo, fetch_tracker_issue(repo, url), criteria)
 
 
+def _matching_pull_request(title: str, pulls: list[dict]) -> dict | None:
+    from .roadmap_intake import DUPLICATE_THRESHOLD, similarity
+    scored = [(similarity(title, pr["title"]), pr) for pr in pulls]
+    score, pr = max(scored, key=lambda item: item[0], default=(0, None))
+    return pr if score >= DUPLICATE_THRESHOLD else None
+
+
+def _open_pulls_or_none(repo: Path) -> list[dict] | None:
+    from .github_issues import open_pull_requests
+    try:
+        return open_pull_requests(repo)
+    except ValueError:
+        return None  # Duplicate checks are advisory; intake still works without GitHub access.
+
+
 def import_issue(repo: Path, url: str, criteria: list[str]) -> int:
-    task_id, added, backlog = queue_issue(repo, url, criteria)
+    issue = fetch_tracker_issue(repo, url)
+    if issue.url.startswith("https://github.com/") and (pulls := _open_pulls_or_none(repo)):
+        if pr := _matching_pull_request(issue.title, pulls):
+            print(f"Note: open pull request #{pr['number']} looks similar: {pr['title']} ({pr['url']})")
+    task_id, added, backlog = queue_reviewed_issue(repo, issue, criteria)
     if added:
         print(f"Imported {task_id} into {backlog}. Review the task before starting a run.")
     else:
         print(f"This issue is already in the backlog as {task_id}.")
+    return 0
+
+
+def import_labeled_issues(repo: Path, label: str, *, limit: int = 50) -> int:
+    """Queue every open issue with ``label`` whose body states acceptance criteria.
+
+    Run it on a schedule (cron or Task Scheduler) to pick up newly labeled issues without
+    a webhook relay. Issues already queued, lacking criteria, or matching an open pull
+    request are reported and skipped.
+    """
+    from .github_issues import labeled_issues
+    from .issue_content import issue_draft
+    ensure_repo(repo)
+    issues = labeled_issues(repo, label, limit=limit)
+    pulls = _open_pulls_or_none(repo)
+    added_count = 0
+    for issue in issues:
+        draft = issue_draft(issue)
+        name = f"#{issue.url.rsplit('/', 1)[-1]} {draft['title']}"
+        if pulls and (pr := _matching_pull_request(issue.title, pulls)):
+            print(f"Skipped {name}: open pull request #{pr['number']} looks like the same work ({pr['url']}).")
+            continue
+        if not draft["criteria"]:
+            print(f"Skipped {name}: add an 'Acceptance criteria' list to the issue, or import it with --accept.")
+            continue
+        task_id, added, _ = queue_reviewed_issue(repo, issue, draft["criteria"], title=draft["title"],
+                                                 description=draft["description"])
+        if added:
+            added_count += 1
+            print(f"Queued {task_id}: {draft['title']}")
+    already = len(issues) - added_count
+    print(f"{added_count} queued from {len(issues)} open issues labeled '{label}'"
+          + (f"; {already} skipped or already queued." if already else "."))
+    if pulls is None:
+        print("Open pull requests could not be checked for duplicates.")
     return 0

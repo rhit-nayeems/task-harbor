@@ -24,6 +24,8 @@ def test_import_preserves_issue_identity_through_backlog_sync_and_review(tmp_pat
     def run(command, **kwargs):
         if command[0] != "gh":
             return real_run(command, **kwargs)
+        if command[1:3] == ["pr", "list"]:
+            return CompletedProcess(command, 0, "[]", "")
         assert command == ["gh", "issue", "view", issue["url"], "--json", "id,number,title,url,body"]
         assert kwargs["cwd"] == repo
         return CompletedProcess(command, 0, json.dumps(issue, ensure_ascii=False), "")
@@ -96,6 +98,8 @@ def test_project_issues_lists_filtered_repository_issues_for_explicit_import(tmp
                                "--query=status:Ready is:issue"]
             payload = {"items": [{"content": issue}, {"content": issue}, {"content": {"type": "PullRequest", "url": url}},
                                  {"content": {"type": "DraftIssue", "title": "Draft"}}, {}]}
+        elif command[1:3] == ["pr", "list"]:
+            payload = []
         else:
             assert command[1:4] == ["issue", "view", url]
             payload = {"id": "I_42", "number": 42, "title": issue["title"], "url": url}
@@ -135,3 +139,61 @@ def test_board_read_keeps_issue_context_and_reports_additional_items(tmp_path, m
     with pytest.raises(ValueError, match="GitHub Projects board URL"):
         github_issues.read_project_issues(tmp_path, "https://other.example/orgs/example/projects/2", limit=20)
     assert len(calls) == 1
+
+
+def gh_fake(monkeypatch, responses, calls):
+    real_run = github_issues.subprocess.run
+
+    def run(command, **kwargs):
+        if command[0] != "gh":
+            return real_run(command, **kwargs)
+        calls.append(command)
+        key = " ".join(command[1:3])
+        return CompletedProcess(command, 0, json.dumps(responses[key]), "")
+
+    monkeypatch.setattr(github_issues.subprocess, "run", run)
+
+
+def test_label_import_queues_issues_with_criteria_and_skips_duplicates(tmp_path, monkeypatch, capsys):
+    repo = tmp_path / "project"
+    init_repo(repo)
+    base = "https://github.com/example/project/issues/"
+    issues = [
+        {"id": "I_1", "number": 1, "title": "Show a message for empty search", "url": base + "1",
+         "body": "Empty searches crash.\n\n## Acceptance criteria\n- An empty search shows a message\n- Existing tests pass"},
+        {"id": "I_2", "number": 2, "title": "Polish the settings page", "url": base + "2", "body": "Make it nicer."},
+        {"id": "I_3", "number": 3, "title": "Add CSV export for invoices", "url": base + "3",
+         "body": "Acceptance criteria:\n- Download returns a CSV"},
+    ]
+    pulls = [{"number": 9, "title": "Add CSV export for invoice history", "url": "https://github.com/example/project/pull/9"}]
+    calls = []
+    gh_fake(monkeypatch, {"issue list": issues, "pr list": pulls}, calls)
+    prefix = ["--repo", str(repo), "import-issue"]
+    assert main([*prefix, "--label", "harbor"]) == 0
+    out = capsys.readouterr().out
+    assert calls[0][:8] == ["gh", "issue", "list", "--state", "open", "--label", "harbor", "--limit"]
+    assert "Skipped #2 Polish the settings page: add an 'Acceptance criteria' list" in out
+    assert "Skipped #3 Add CSV export for invoices: open pull request #9" in out
+    assert "1 queued from 3 open issues labeled 'harbor'; 2 skipped or already queued." in out
+    task, = [task for task in parse_backlog(repo / "BACKLOG.md").values() if task.source_url]
+    assert task.source_url == base + "1" and task.acceptance_criteria == ["An empty search shows a message", "Existing tests pass"]
+    assert main([*prefix, "--label", "harbor"]) == 0  # Polling again does not queue the same issue twice.
+    assert "0 queued from 3" in capsys.readouterr().out
+    assert len([t for t in parse_backlog(repo / "BACKLOG.md").values() if t.source_url]) == 1
+
+
+def test_single_import_notes_a_similar_open_pull_request(tmp_path, monkeypatch, capsys):
+    repo = tmp_path / "project"
+    init_repo(repo)
+    url = "https://github.com/example/project/issues/3"
+    issue = {"id": "I_3", "number": 3, "title": "Add CSV export for invoices", "url": url, "body": ""}
+    pulls = [{"number": 9, "title": "Add CSV export for invoice history", "url": "https://github.com/example/project/pull/9"}]
+    gh_fake(monkeypatch, {"issue view": issue, "pr list": pulls}, [])
+    assert main(["--repo", str(repo), "import-issue", url, "--accept", "Download returns a CSV"]) == 0
+    out = capsys.readouterr().out
+    assert "Note: open pull request #9 looks similar" in out and "Imported" in out
+    assert main(["--repo", str(repo), "import-issue"]) == 2
+    assert main(["--repo", str(repo), "import-issue", url, "--label", "harbor"]) == 2
+    assert main(["--repo", str(repo), "import-issue", url]) == 2
+    assert "--accept" in capsys.readouterr().err
+

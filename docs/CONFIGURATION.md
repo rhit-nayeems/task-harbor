@@ -71,7 +71,11 @@ criterion. Review fixes run the same configured checks before model QA.
 ## Issue trackers
 
 Run `task-harbor import-issue URL --accept "Expected behavior"`. Repeat
-`--accept` for additional criteria. Import reads the title and stable ID,
+`--accept` for additional criteria. For GitHub, `task-harbor import-issue --label
+LABEL` queues every open issue with that label whose body lists acceptance
+criteria, using the signed-in GitHub CLI in the repository's directory. Schedule
+it with cron or Task Scheduler to pick up newly labeled issues; it is read-only
+on GitHub. Import reads the title and stable ID,
 adds the source link to the local backlog, and preserves any existing task for
 that issue. The command leaves issue status and comments under your control.
 

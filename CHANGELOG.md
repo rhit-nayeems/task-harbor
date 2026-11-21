@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add `task-harbor import-issue --label LABEL` to queue every open GitHub issue with a label whose body lists acceptance criteria. Repeated runs add only new issues, so it can run on a schedule as polling intake.
+- Check open pull requests during import: skip labeled issues that match an open pull request, and note a match when importing by URL.
 - Mark evidence stale when the task branch or worktree changes after verification, or the integration branch loses the verified merge. Stale changes cannot be accepted from the workspace or the CLI.
 - Show how long each completed change has waited for review, oldest first, in the workspace queue and `task-harbor ledger`.
 - Label roadmap and backlog tickets by type and delegation fit, and mark docs, CI, dependency, test, and small bug work as good first delegations.

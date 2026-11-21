@@ -71,6 +71,19 @@ setup guide](docs/CONFIGURATION.md#issue-trackers) for credentials and URL forma
 Use `task-harbor project-issues BOARD_URL --query "status:Ready"` to find issue
 links on a GitHub Projects board.
 
+To hand work to Harbor from GitHub without leaving it, label issues and import
+every open issue with that label. Each issue needs an "Acceptance criteria" list
+in its body; issues without one are reported and skipped. Importing again only
+adds newly labeled issues, so you can run it on a schedule:
+
+```sh
+task-harbor import-issue --label harbor
+```
+
+Both forms check open pull requests first. An issue whose title matches an open
+pull request is skipped when importing by label and noted when importing by URL,
+since duplicate work is a common reason agent pull requests are rejected.
+
 Choose **Review and delegate** in the workspace to run just one queued task.
 Use the optional GitHub base branch field to authorize a draft PR after checks.
 The CLI supports the same workflow:
