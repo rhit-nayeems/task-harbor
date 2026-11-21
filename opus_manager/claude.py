@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 from pathlib import Path
@@ -75,6 +76,10 @@ class ClaudeClient:
             ])
         else:
             raise ValueError(f"Unknown Claude role: {role}")
+
+        if not self.config.agent_cli_memory:
+            # Overrides any inherited CLAUDE_CODE_DISABLE_AUTO_MEMORY=0. CLAUDE.md files still load.
+            env = {**(os.environ if env is None else env), "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}
 
         try:
             proc = subprocess.run(

@@ -100,7 +100,9 @@ class CodexClient:
                 "-c", 'approval_policy="never"',
                 "-c", 'model_provider="openai"',
                 "-c", f"sandbox_mode={json.dumps(sandbox)}",
-                "-c", "sandbox_workspace_write.network_access=false"]
+                "-c", "sandbox_workspace_write.network_access=false",
+                # Pin the memories feature regardless of any loaded config. AGENTS.md is unaffected.
+                "--enable" if self.config.agent_cli_memory else "--disable", "memories"]
         if role == "draft":
             cmd.append("--ephemeral")
         if resume_session:

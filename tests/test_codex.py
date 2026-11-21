@@ -171,3 +171,19 @@ def test_gpt_repairs_resume_then_restart_fresh(monkeypatch, tmp_path):
     assert task.implementer_session_id == sessions["fresh-session"]
     assert task.generation == 1
     assert task.status.value == "COMPLETE"
+
+
+@pytest.mark.parametrize("enabled,flag", [(False, "--disable"), (True, "--enable")])
+def test_codex_memories_feature_is_pinned(monkeypatch, tmp_path, enabled, flag):
+    for session in (None, str(uuid4())):
+        captured = {}
+        def fake_run(cmd, **kwargs):
+            captured["cmd"] = cmd
+            return SimpleNamespace(stdout=events(session=session), stderr="", returncode=0)
+        monkeypatch.setattr("opus_manager.codex.subprocess.run", fake_run)
+        CodexClient(config(agent_cli_memory=enabled), tmp_path).run(
+            "task", cwd=tmp_path, role="implementer", max_turns=4, resume_session=session)
+        cmd = captured["cmd"]
+        index = cmd.index(flag)
+        assert cmd[index + 1] == "memories"
+        assert "--ignore-user-config" in cmd

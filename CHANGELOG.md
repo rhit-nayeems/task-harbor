@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Turn off Claude Code auto memory and Codex memories for agents Harbor launches, so notes from one role cannot reach independent QA or clean restarts and every lasting lesson goes through approval. Checked-in `CLAUDE.md` and `AGENTS.md` still load. Set `agent_cli_memory` to `true` to opt back in.
+
 ## 0.9.1
 
 - Prevent dashboard setup from falling back to CLI input prompts in a real terminal. Missing acceptance criteria now show a validation error in the form.

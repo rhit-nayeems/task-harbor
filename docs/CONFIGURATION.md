@@ -23,6 +23,7 @@ the manager before editing them. Missing settings use the defaults in
 | `qa_passes_per_code_review` | `3` | Review frequency |
 | `final_code_review` | `false` | Review a remaining partial batch when the run ends |
 | `keep_task_worktrees` | `true` | Keep task worktrees for inspection |
+| `agent_cli_memory` | `false` | Let launched agents use the CLI's own self-written memory |
 
 Priorities, in order: `blocker`, `critical_bug`, `high_risk`, `core`, `low_risk`,
 `polish`. Dependencies must be complete before a task can start.
@@ -38,6 +39,15 @@ Priorities, in order: `blocker`, `critical_bug`, `high_risk`, `core`, `low_risk`
 | QA | Disposable worktree, no editor tools | Disposable worktree, read-only sandbox |
 | Implementation | Edit permissions | Workspace-write sandbox, shell network disabled |
 | Repair sessions | Resume the exact session | Resume the exact thread |
+| CLI memory (default off) | `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` | `--disable memories` |
+
+Agents Harbor launches still read checked-in `CLAUDE.md` and `AGENTS.md` files.
+By default they do not read or write the CLI's own memory. Claude Code shares
+auto memory across every worktree of a repository, so an implementer's notes
+could otherwise reach independent QA or a clean restart. Those notes would also
+skip Harbor's lesson approval and appear in your own sessions in that
+repository. Put lasting facts in `CLAUDE.md`, `AGENTS.md`, or approved Harbor
+lessons. Set `agent_cli_memory` to `true` to turn CLI memory on.
 
 Codex uses `--ignore-user-config` and saved authentication, with approval policy
 `never`. Project and managed configuration still follow the CLI's rules. Use a

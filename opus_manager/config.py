@@ -48,6 +48,10 @@ class Config:
         "*.pem", "*.key", "**/*.pem", "**/*.key", "secrets.*", "**/secrets.*"
     ])
     allow_dirty_repo: bool = False
+    # Harbor-launched agents read checked-in CLAUDE.md/AGENTS.md but do not use
+    # the CLI's own self-written memory, which bypasses approved lessons and can
+    # leak implementer reasoning into independent QA through shared worktree memory.
+    agent_cli_memory: bool = False
     keep_task_worktrees: bool = True
     manager_dir: str = ".manager"
     backlog_file: str = "BACKLOG.md"
@@ -57,6 +61,8 @@ class Config:
     def __post_init__(self) -> None:
         if self.workflow not in {"standard", "adaptive"}:
             raise ValueError("workflow must be standard or adaptive")
+        if type(self.agent_cli_memory) is not bool:
+            raise ValueError("agent_cli_memory must be a boolean")
         if type(self.require_verification) is not bool:
             raise ValueError("require_verification must be a boolean")
         if type(self.repeated_failure_limit) is not int or self.repeated_failure_limit < 2:
