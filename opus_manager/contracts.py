@@ -48,11 +48,3 @@ def unanswered(contract: dict) -> dict:
     return {key: question for key, question in contract.get("questions", {}).items()
             if not contract.get("answers", {}).get(key)}
 
-
-def fast_path(task, cfg) -> bool:
-    contract = task.metadata.get("contract", {})
-    expected = {f"AC-{i+1}" for i in range(len(task.acceptance_criteria))}
-    return bool(cfg.workflow == "adaptive" and contract.get("risk") == "low"
-                and contract.get("allowed_paths") and expected
-                and expected == set(contract.get("acceptance_checks", {}))
-                and not unanswered(contract))

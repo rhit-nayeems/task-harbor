@@ -42,7 +42,6 @@ def prepare_revision(manager: Orchestrator, task: BacklogTask, checkpoint: str, 
         raise ValueError("The latest review must request changes and include notes. Refresh the ticket.")
     if not manager.config.verification_commands:
         raise ValueError("Configure verification commands before running a revision.")
-    manager._task_plan(task)
     integration = git(manager.repo, "rev-parse", "--verify", f"refs/heads/{state.integration_branch}").stdout
     if (git(manager.repo, "merge-base", "--is-ancestor", checkpoint, integration, check=False).code != 0
             or source_changed(manager.repo, manager.config, checkpoint, integration)):
@@ -71,7 +70,7 @@ def prepare_revision(manager: Orchestrator, task: BacklogTask, checkpoint: str, 
     task.owner = task.blocked_reason = task.last_error = None
     task.implementer_session_id = task.worktree_path = task.branch_name = None
     task.checkpoint_commit = task.last_qa_path = task.completed_commit = None
-    task.qa_failures = task.generation = task.plan_reworks = 0
+    task.qa_failures = task.generation = 0
     task.plan_base_commit = integration
     state.paused = True
     state.stop_reason = "Revision prepared. Resume to start work."

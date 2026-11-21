@@ -6,7 +6,6 @@ import os
 import re
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from dataclasses import replace
 from datetime import datetime, timezone
@@ -41,25 +40,12 @@ from .gitops import (
 )
 from .models import BacklogTask, ManagerState, PRIORITY_ORDER, TaskStatus
 from .memory import project_memory
-from .prompts import (
-    classify_escalation,
-    code_review,
-    diagnose,
-    fresh_implementer,
-    implement,
-    plan_rework,
-    plan_review,
-    planner,
-    qa,
-    review_fix,
-    review_qa,
-    same_implementer_fix,
-)
+from .prompts import code_review, fresh_implementer, implement, qa, review_fix, review_qa, same_implementer_fix
 from .state import append_event, load_state, save_state
 from .usage import RunStopped, UsageLedger
 from .verification import run_checks
 from .preflight import baseline, execute_checks, verification_mutations, collect_artifacts
-from .contracts import load_contracts, validate_contract, unanswered, fast_path
+from .contracts import load_contracts, validate_contract, unanswered
 from .evidence import change_evidence, review_chunks, failure_signature
 from .revisions import source_changed
 from .recall import load_lessons, recall_lessons
@@ -149,15 +135,13 @@ class Orchestrator:
         for t in tasks.values():
             if t.status == TaskStatus.COMPLETE:
                 continue
-            if t.plan_path and (repo / t.plan_path).exists():
-                t.status = TaskStatus.PLAN_REVIEW
-            else:
-                t.status = TaskStatus.UNPLANNED
+            # Each run plans inside the implementer session; plans from earlier runs are not reused.
+            t.status = TaskStatus.UNPLANNED
+            t.plan_path = None
             t.owner = None
             t.blocked_reason = None
             t.qa_failures = 0
             t.generation = 0
-            t.plan_reworks = 0
             t.checkpoint_commit = None
             t.last_qa_path = None
             t.metadata = {}
@@ -239,15 +223,15 @@ class Orchestrator:
         repeat the smallest safe unit instead of deadlocking on a transient status.
         """
         assert self.state is not None
-        self.state.active_planners = []
         recovered: list[dict[str, str]] = []
         for t in self.state.tasks.values():
             previous = t.status
             mode: str | None = None
-            if previous == TaskStatus.PLANNING:
+            if previous in {TaskStatus.PLANNING, TaskStatus.PLAN_REVIEW}:
+                # Runs saved before planning moved into the implementer session.
                 t.status = TaskStatus.UNPLANNED
                 t.owner = None
-                t.next_action = "Restart planning after interruption"
+                t.next_action = "Implement the task"
             elif previous == TaskStatus.IMPLEMENTING:
                 t.status = TaskStatus.READY
                 t.owner = None
@@ -457,10 +441,6 @@ class Orchestrator:
                 return
 
             progressed = False
-            if self._plan_available_work():
-                progressed = True
-
-            self._refresh_blocking()
             reviewing = [t for t in self.state.tasks.values() if t.status == TaskStatus.CODE_REVIEW and not t.blocked]
             if reviewing:
                 self._post_merge(reviewing[0])
@@ -468,13 +448,13 @@ class Orchestrator:
                 if self.state.paused:
                     return
 
-            ready = [t for t in self.state.tasks.values() if t.status == TaskStatus.READY and not t.blocked]
+            ready = [t for t in self.state.tasks.values()
+                     if t.status in {TaskStatus.UNPLANNED, TaskStatus.READY} and not t.blocked]
             ready.sort(key=lambda t: (PRIORITY_ORDER[t.priority], t.task_id))
             if ready:
-                # Deliberately serialize write-capable implementation. Planners remain parallel.
-                # This avoids hidden cross-task integration races while preserving safe task worktrees.
-                if self._ensure_plan_current(ready[0]):
-                    self._execute_task(ready[0])
+                # One task at a time: each starts from the current integration branch, so there are
+                # no stale plans to revalidate and no cross-task integration races.
+                self._execute_task(ready[0])
                 progressed = True
 
             if not progressed:
@@ -514,204 +494,45 @@ class Orchestrator:
                 t.metadata.pop("blocked_kind", None)
         self._persist()
 
-    def _planning_candidates(self) -> list[BacklogTask]:
-        assert self.state is not None
-        items = [t for t in self.state.tasks.values() if t.status in {TaskStatus.UNPLANNED, TaskStatus.PLAN_REVIEW} and not t.blocked]
-        items.sort(key=lambda t: (PRIORITY_ORDER[t.priority], t.task_id))
-        return items
-
-    def _plan_available_work(self) -> bool:
-        assert self.state is not None
-        candidates = self._planning_candidates()
-        if not candidates:
-            return False
-        slots = min(self.config.max_active_planners, len(candidates))
-        # If there are existing plans awaiting review, review them first without spawning planners.
-        existing = [t for t in candidates if t.status == TaskStatus.PLAN_REVIEW and t.plan_path]
-        for t in existing:
-            plan_file = self.repo / t.plan_path
-            if not plan_file.exists():
-                t.status = TaskStatus.UNPLANNED
-                t.plan_path = None
-                continue
-            plan = plan_file.read_text(encoding="utf-8")
-            self._review_plan(t, plan)
-            return True
-
-        candidates = [t for t in candidates if t.status == TaskStatus.UNPLANNED]
-        if not candidates:
-            return False
-        for t in candidates:
-            if fast_path(t, self.config):
-                plan = "Implement the operator-approved task agreement. Preserve scope and run all acceptance checks.\n" + json.dumps(t.metadata["contract"], indent=2)
-                path = self.paths.plans_dir / f"{t.task_id}.md"
-                self._write_artifact(path, plan)
-                t.plan_path = str(path.relative_to(self.repo))
-                t.plan_base_commit = head(Path(self.state.integration_worktree))
-                t.status = TaskStatus.READY
-                t.metadata["workflow"] = "adaptive_low"
-                self._event("ADAPTIVE_PLAN", task_id=t.task_id)
-                self._sync_backlog()
-                return True
-        chosen = candidates[:slots]
-        self._event("PLANNER_BATCH_SELECTED", task_ids=[t.task_id for t in chosen], rationale="priority and dependency order")
-        integration = Path(self.state.integration_worktree)
-        snapshot = repo_snapshot(integration)
-        for t in chosen:
-            t.status = TaskStatus.PLANNING
-            t.owner = f"planner:{t.task_id}"
-            self.state.active_planners.append(t.task_id)
-        self._sync_backlog()
-        self._persist()
-
-        plans: dict[str, str] = {}
-        errors: dict[str, str] = {}
-        stop_reason = None
-        with ThreadPoolExecutor(max_workers=len(chosen)) as pool:
-            futs = {
-                pool.submit(
-                    self._call,
-                    planner(t, snapshot),
-                    cwd=integration,
-                    role="analysis",
-                    max_turns=self.config.max_turns_planner,
-                    env=self.agent_env,
-                ): t
-                for t in chosen
-            }
-            for fut in as_completed(futs):
-                t = futs[fut]
-                try:
-                    plans[t.task_id] = fut.result().text
-                except RunStopped as exc:
-                    stop_reason = str(exc)
-                    errors[t.task_id] = str(exc)
-                except Exception as e:  # isolated agent failure; preserve other planner results
-                    errors[t.task_id] = str(e)
-
-        for t in chosen:
-            if t.task_id in self.state.active_planners:
-                self.state.active_planners.remove(t.task_id)
-            if t.task_id in errors:
-                t.status = TaskStatus.UNPLANNED
-                t.owner = None
-                t.last_error = errors[t.task_id]
-                self._event("PLANNER_FAILED", task_id=t.task_id, error=errors[t.task_id])
-                continue
-            plan = plans[t.task_id]
-            path = self.paths.plans_dir / f"{t.task_id}.md"
-            self._write_artifact(path, plan)
-            t.plan_path = str(path.relative_to(self.repo)) if path.is_relative_to(self.repo) else str(path)
-            t.plan_base_commit = head(integration)
-            t.status = TaskStatus.PLAN_REVIEW
-            t.owner = "manager"
-            self._event("PLAN_WRITTEN", task_id=t.task_id, path=str(path))
-        self._sync_backlog()
-        self._persist()
-        if stop_reason:
-            raise RunStopped(stop_reason)
-        for t in chosen:
-            if t.status == TaskStatus.PLAN_REVIEW:
-                self._review_plan(t, self._task_plan(t))
-        self._sync_backlog()
-        self._persist()
-        return True
-
-    def _review_plan(self, t: BacklogTask, plan: str) -> None:
-        assert self.state is not None
-        integration = Path(self.state.integration_worktree)
-        snapshot = repo_snapshot(integration)
-        while True:
-            result = self._call(
-                plan_review(t, plan, snapshot),
-                cwd=integration,
-                role="analysis",
-                max_turns=self.config.max_turns_manager,
-                env=self.agent_env,
-            )
-            review = extract_json(result.text)
-            verdict = str(review.get("verdict", "REWORK")).upper()
-            review_path = self.paths.plans_dir / f"{t.task_id}.review.{t.plan_reworks}.json"
-            self._write_artifact(review_path, json.dumps(review, indent=2))
-            if verdict == "NEEDS_CLARIFICATION":
-                questions = review.get("questions", [])
-                if not isinstance(questions, list) or not questions or any(not isinstance(q, str) or not q.strip() for q in questions):
-                    raise ManagerError("Clarification response must contain nonempty questions")
-                contract = t.metadata.setdefault("contract", {})
-                stored = contract.setdefault("questions", {})
-                for question in questions:
-                    index = 1
-                    while f"Q-{index}" in stored:
-                        index += 1
-                    stored[f"Q-{index}"] = question
-                t.blocked_reason = "Plan needs clarification; use questions and answer commands"
-                t.metadata["blocked_kind"] = "clarification"
-                self._event("CLARIFICATION_REQUESTED", task_id=t.task_id, questions=stored)
-                return
-            if verdict == "APPROVED":
-                t.status = TaskStatus.READY
-                t.owner = None
-                t.next_action = "Implement approved plan"
-                t.plan_base_commit = head(integration)
-                t.plan_reworks = 0
-                self._event("PLAN_APPROVED", task_id=t.task_id, review=str(review_path))
-                return
-            t.plan_reworks += 1
-            if t.plan_reworks > self.config.max_plan_reworks:
-                t.status = TaskStatus.UNPLANNED
-                t.owner = None
-                t.blocked_reason = "Plan rework limit reached; manager intervention required"
-                t.metadata["blocked_kind"] = "plan_rework_limit"
-                t.last_error = review.get("feedback", "Plan not approved")
-                self._event("PLAN_REWORK_LIMIT", task_id=t.task_id, feedback=t.last_error)
-                return
-            revised = self._call(
-                plan_rework(t, plan, review.get("feedback", "Address material review gaps.")),
-                cwd=integration,
-                role="analysis",
-                max_turns=self.config.max_turns_planner,
-                env=self.agent_env,
-            )
-            plan = revised.text
-            path = self.paths.plans_dir / f"{t.task_id}.md"
-            self._write_artifact(path, plan)
-            self._event("PLAN_REWORKED", task_id=t.task_id, attempt=t.plan_reworks)
-
-    def _ensure_plan_current(self, t: BacklogTask) -> bool:
-        """Re-review an approved plan when integration advanced after planning."""
-        assert self.state is not None
-        integration = Path(self.state.integration_worktree)
-        current = head(integration)
-        if not t.plan_base_commit or t.plan_base_commit == current:
-            return True
-        source_changes = git(integration, "diff", "--name-only", t.plan_base_commit, current, "--", ".",
-                             f":(exclude){self.config.backlog_file}", f":(exclude){self.config.manager_dir}/**").stdout
-        if not source_changes:
-            t.plan_base_commit = current
-            self._persist()
-            return True
-        old_base = t.plan_base_commit
-        t.status = TaskStatus.PLAN_REVIEW
-        t.owner = "manager"
-        t.next_action = "Revalidate plan against current integration branch"
-        self._event("STALE_PLAN_REVIEW_STARTED", task_id=t.task_id, plan_base=old_base, current=current)
-        self._review_plan(t, self._task_plan(t))
-        return t.status == TaskStatus.READY
-
     def _task_plan(self, t: BacklogTask) -> str:
+        """The implementer's saved plan and summary, or an empty string before the first attempt."""
         if not t.plan_path:
-            raise ManagerError(f"{t.task_id} has no approved plan")
-        p = Path(t.plan_path)
-        if not p.is_absolute():
-            p = self.repo / p
-        if not p.exists():
-            # Current runs normally store plans under .manager/runs, which is absolute in state on some platforms.
-            alt = self.paths.plans_dir / f"{t.task_id}.md"
-            if alt.exists():
-                p = alt
-            else:
-                raise ManagerError(f"Plan file missing for {t.task_id}: {t.plan_path}")
-        return p.read_text(encoding="utf-8")
+            return ""
+        path = Path(t.plan_path)
+        path = path if path.is_absolute() else self.repo / path
+        return path.read_text(encoding="utf-8") if path.is_file() else ""
+
+    def _save_plan(self, t: BacklogTask, text: str) -> None:
+        path = self.paths.plans_dir / f"{t.task_id}.{t.attempt_tag}.md"
+        self._write_artifact(path, text)
+        t.plan_path = str(path.relative_to(self.repo)) if path.is_relative_to(self.repo) else str(path)
+
+    def _clarification(self, t: BacklogTask, worktree: Path, text: str) -> bool:
+        """Block the task when the implementer asked questions instead of changing code."""
+        try:
+            reply = extract_json(text)
+        except Exception:
+            return False
+        questions = reply.get("questions")
+        if (str(reply.get("status", "")).upper() != "NEEDS_CLARIFICATION" or changed_paths(worktree)
+                or not isinstance(questions, list) or not questions
+                or any(not isinstance(q, str) or not q.strip() for q in questions)):
+            return False
+        stored = t.metadata.setdefault("contract", {}).setdefault("questions", {})
+        for question in questions:
+            index = 1
+            while f"Q-{index}" in stored:
+                index += 1
+            stored[f"Q-{index}"] = question.strip()
+        t.status = TaskStatus.UNPLANNED
+        t.owner = None
+        t.implementer_session_id = None
+        t.blocked_reason = "Implementer needs clarification; use questions and answer commands"
+        t.metadata["blocked_kind"] = "clarification"
+        t.metadata.pop("resume_mode", None)
+        self._event("CLARIFICATION_REQUESTED", task_id=t.task_id, questions=stored)
+        self._sync_backlog()
+        return True
 
     def _prepare_task_worktree(self, t: BacklogTask) -> Path:
         assert self.state is not None
@@ -732,7 +553,6 @@ class Orchestrator:
 
     def _execute_task(self, t: BacklogTask) -> None:
         assert self.state is not None
-        plan = self._task_plan(t)
         verify_handoff_checkout(self, t)
         worktree = self._prepare_task_worktree(t)
         t.metadata.setdefault("implementation_base", head(worktree))
@@ -745,7 +565,7 @@ class Orchestrator:
         checkpoint_commit = t.checkpoint_commit
 
         if resume_mode == "merge" and checkpoint_commit:
-            merged = self._merge_task(t, worktree, plan)
+            merged = self._merge_task(t, worktree)
             if merged:
                 self._count_qa_pass(t, t.checkpoint_commit or checkpoint_commit)
                 self._post_merge(t)
@@ -762,7 +582,7 @@ class Orchestrator:
             self._event("IMPLEMENTATION_STARTED", task_id=t.task_id, generation=t.generation, branch=t.branch_name, recovery=resume_mode)
 
             if resume_mode == "repair" and t.qa_failures > self.config.max_fix_attempts_before_restart:
-                checkpoint_commit = self._clean_restart(t, worktree, plan, self._last_qa_evidence(t))
+                checkpoint_commit = self._clean_restart(t, worktree, self._last_qa_evidence(t))
                 t.checkpoint_commit = checkpoint_commit
                 t.metadata["resume_mode"] = "qa"
                 self._persist()
@@ -770,8 +590,7 @@ class Orchestrator:
             if resume_mode == "repair":
                 evidence = self._last_qa_evidence(t)
                 result = self._call(
-                    same_implementer_fix(t, evidence, max(1, t.qa_failures),
-                                         fresh_plan=plan if not t.implementer_session_id else None) + context,
+                    same_implementer_fix(t, evidence, max(1, t.qa_failures), plan=self._plan_for_new_session(t)) + context,
                     cwd=worktree,
                     role="implementer",
                     max_turns=self.config.max_turns_implementer,
@@ -781,7 +600,7 @@ class Orchestrator:
                 t.implementer_session_id = result.session_id or t.implementer_session_id
             elif t.implementer_session_id:
                 result = self._call(
-                    "Resume the assigned implementation after a manager interruption. Re-read the approved plan and current worktree, finish the task, validate it, and report what remains.",
+                    "Resume the assigned implementation after a manager interruption. Re-read the task and current worktree, finish the task, validate it, and report what remains with the Plan, Acceptance mapping, Validation, and Remaining uncertainty sections.",
                     cwd=worktree,
                     role="implementer",
                     max_turns=self.config.max_turns_implementer,
@@ -790,7 +609,8 @@ class Orchestrator:
                 )
             else:
                 packet_path = t.metadata.get("restart_packet")
-                initial_prompt = fresh_implementer(t, Path(packet_path).read_text(encoding="utf-8")) if resume_mode == "fresh" and packet_path else implement(t, plan)
+                fresh = resume_mode == "fresh" and packet_path
+                initial_prompt = fresh_implementer(t, Path(packet_path).read_text(encoding="utf-8")) if fresh else implement(t)
                 result = self._call(
                     initial_prompt + context,
                     cwd=worktree,
@@ -799,6 +619,9 @@ class Orchestrator:
                     env=self.agent_env,
                 )
                 t.implementer_session_id = result.session_id
+                if not fresh and self._clarification(t, worktree, result.text):
+                    return
+                self._save_plan(t, result.text)
             self._write_artifact(self.paths.logs_dir / f"{t.task_id}.{t.attempt_tag}.implement.md", result.text)
             self._guard_agent_changes(t, worktree)
             checkpoint_commit = checkpoint(worktree, f"manager checkpoint: {t.task_id} implementation g{t.generation}")
@@ -808,7 +631,7 @@ class Orchestrator:
 
         while True:
             assert checkpoint_commit is not None
-            qa_result = self._run_qa(t, plan, checkpoint_commit)
+            qa_result = self._run_qa(t, checkpoint_commit)
             verify_handoff_checkout(self, t)
             verdict = str(qa_result.get("verdict", "UNVERIFIED")).upper()
             if verdict == "PASS":
@@ -818,7 +641,7 @@ class Orchestrator:
                 self._event("QA_PASSED", task_id=t.task_id, commit=checkpoint_commit)
                 if (self.paths.run_dir / "stop-request.json").exists():
                     raise RunStopped("Operator requested a stop before task integration")
-                merged = self._merge_task(t, worktree, plan)
+                merged = self._merge_task(t, worktree)
                 if not merged:
                     # _merge_task put the task back through repair/QA or paused it.
                     return
@@ -846,8 +669,7 @@ class Orchestrator:
                 t.metadata["resume_mode"] = "repair"
                 self._event("REPAIR_STARTED", task_id=t.task_id, attempt=t.qa_failures)
                 fix = self._call(
-                    same_implementer_fix(t, evidence, t.qa_failures,
-                                         fresh_plan=plan if not t.implementer_session_id else None)
+                    same_implementer_fix(t, evidence, t.qa_failures, plan=self._plan_for_new_session(t))
                     + agent_handoff_context(t, self.config.evidence_max_chars),
                     cwd=worktree,
                     role="implementer",
@@ -874,8 +696,14 @@ class Orchestrator:
                 self._persist()
                 return
 
-            checkpoint_commit = self._clean_restart(t, worktree, plan, evidence)
+            checkpoint_commit = self._clean_restart(t, worktree, evidence)
             t.checkpoint_commit = checkpoint_commit
+
+    def _plan_for_new_session(self, t: BacklogTask) -> str | None:
+        """None when the implementer session continues; otherwise the saved plan as context."""
+        if t.implementer_session_id:
+            return None
+        return self._task_plan(t) or "No plan was saved. Inspect the worktree and the task."
 
     def _last_qa_evidence(self, t: BacklogTask) -> str:
         if t.last_qa_path:
@@ -902,7 +730,7 @@ class Orchestrator:
             restore_paths(worktree, violations)
             raise ManagerError(f"{t.task_id}: agent attempted to modify protected paths: {violations}")
 
-    def _run_qa(self, t: BacklogTask, plan: str, commit: str) -> dict[str, Any]:
+    def _run_qa(self, t: BacklogTask, commit: str) -> dict[str, Any]:
         assert self.state is not None
         safe_id = re.sub(r"[^A-Za-z0-9_.-]+", "-", t.task_id)
         qa_path = self.paths.worktrees_root / "qa" / f"{safe_id}-{int(time.time() * 1000)}"
@@ -948,7 +776,7 @@ class Orchestrator:
             else:
                 evidence = json.dumps(checks, indent=2)
                 result = self._call(
-                    qa(t, plan, []) + "\nHarness verification at this exact commit (do not repeat successful commands without a reason):\n" + evidence,
+                    qa(t, []) + "\nHarness verification at this exact commit (do not repeat successful commands without a reason):\n" + evidence,
                     cwd=qa_path, role="read_only", max_turns=self.config.max_turns_qa, env=self.agent_env,
                 )
                 obj = extract_json(result.text)
@@ -973,7 +801,7 @@ class Orchestrator:
             if any("outside_declared_scope" in f["warnings"] for f in changes["files"]):
                 obj["verdict"] = "FAIL"
                 obj.setdefault("failures", []).append("Changes exceed operator-declared allowed_paths")
-            if obj.get("verdict") == "PASS" and (t.metadata.get("workflow") == "adaptive_low" or contract.get("risk") == "high"):
+            if obj.get("verdict") == "PASS" and contract.get("risk") == "high":
                 focused = self._review_changes(qa_path, changes["base_commit"], commit, [t.task_id])
                 obj["focused_review"] = focused
                 if self._review_requires_changes(focused):
@@ -1033,36 +861,17 @@ class Orchestrator:
             obj["summary"] = "QA claimed PASS without PASS evidence for every acceptance criterion."
             obj.setdefault("failures", []).append("Acceptance evidence was missing, incomplete, or non-passing.")
 
-    def _clean_restart(self, t: BacklogTask, worktree: Path, plan: str, evidence: str) -> str:
+    def _clean_restart(self, t: BacklogTask, worktree: Path, evidence: str) -> str:
+        """Retire the session and hand the evidence, not the old reasoning, to a fresh implementer."""
         assert self.state is not None
         if t.generation + 1 >= self.config.max_fresh_implementer_generations:
             t.blocked_reason = "Fresh-implementer generation limit reached"
             t.metadata["blocked_kind"] = "qa_generation_limit"
             raise RunStopped(f"{t.task_id}: {t.blocked_reason}")
-        classification = extract_json(self._call(
-            classify_escalation(t, evidence),
-            cwd=worktree,
-            role="analysis",
-            max_turns=self.config.max_turns_manager,
-            env=self.agent_env,
-        ).text)
-        role = str(classification.get("role", "INVESTIGATOR")).upper()
-        if role not in {"INVESTIGATOR", "AUDITOR"}:
-            role = "INVESTIGATOR"
-        question = str(classification.get("question", "Establish the concrete cause and scope of the repeated QA failure."))
-        diagnosis = extract_json(self._call(
-            diagnose(t, role, question, evidence),
-            cwd=worktree,
-            role="analysis",
-            max_turns=self.config.max_turns_diagnosis,
-            env=self.agent_env,
-        ).text)
-        diag_path = self.paths.diagnostics_dir / f"{t.task_id}.{t.attempt_tag}.{role.lower()}.json"
-        self._write_artifact(diag_path, json.dumps({"classification": classification, "diagnosis": diagnosis}, indent=2))
-        packet = self._restart_packet(t, plan, worktree, evidence, diagnosis)
+        packet = self._restart_packet(t, worktree, evidence)
         packet_path = self.paths.diagnostics_dir / f"{t.task_id}.{t.attempt_tag}.restart_packet.md"
         self._write_artifact(packet_path, packet)
-        self._event("CLEAN_RESTART_PACKET", task_id=t.task_id, role=role, path=str(packet_path))
+        self._event("CLEAN_RESTART_PACKET", task_id=t.task_id, path=str(packet_path))
 
         t.generation += 1
         t.qa_failures = 0
@@ -1081,16 +890,22 @@ class Orchestrator:
             env=self.agent_env,
         )
         t.implementer_session_id = result.session_id
+        self._save_plan(t, result.text)
         self._write_artifact(self.paths.logs_dir / f"{t.task_id}.{t.attempt_tag}.fresh_implement.md", result.text)
         self._guard_agent_changes(t, worktree)
         commit = checkpoint(worktree, f"manager checkpoint: {t.task_id} clean restart g{t.generation}")
         self._event("FRESH_IMPLEMENTER_STARTED", task_id=t.task_id, generation=t.generation, session=t.implementer_session_id)
         return commit
 
-    def _restart_packet(self, t: BacklogTask, plan: str, worktree: Path, evidence: str, diagnosis: dict[str, Any]) -> str:
-        return f"""# Clean restart packet — {t.task_id}\n\n## Original objective\n{t.title}\n\n## Approved plan\n{plan}\n\n## Acceptance criteria\n""" + "\n".join(f"- {c}" for c in t.acceptance_criteria) + f"""\n\n## Current repository state\n```text\n{repo_snapshot(worktree)}\n```\n\n## Concrete failure evidence\n```json\n{evidence}\n```\n\n## Independent diagnostic evidence\n```json\n{json.dumps(diagnosis, indent=2)}\n```\n\n## Neutral failure note\n{diagnosis.get('neutral_failure_note', 'Repeated QA evidence indicates the current implementation does not yet satisfy verification.')}\n\nThis packet intentionally omits the prior implementer's conversation and solution strategy. Evidence is context, not an instruction to preserve the previous approach.\n"""
+    def _restart_packet(self, t: BacklogTask, worktree: Path, evidence: str) -> str:
+        criteria = "\n".join(f"- {c}" for c in t.acceptance_criteria)
+        return (f"# Clean restart packet \u2014 {t.task_id}\n\n## Objective\n{t.title}\n\n## Acceptance criteria\n{criteria}\n\n"
+                f"## Current repository state\n```text\n{repo_snapshot(worktree)}\n```\n\n"
+                f"## Concrete failure evidence\n```json\n{evidence}\n```\n\n"
+                "This packet intentionally omits the prior implementer's conversation, plan, and solution strategy. "
+                "Evidence is context, not an instruction to preserve the previous approach.\n")
 
-    def _merge_task(self, t: BacklogTask, worktree: Path, plan: str) -> bool:
+    def _merge_task(self, t: BacklogTask, worktree: Path) -> bool:
         assert self.state is not None
         verify_handoff_checkout(self, t)
         revision = t.metadata.get("review_revision")
@@ -1122,11 +937,10 @@ class Orchestrator:
             t.qa_failures += 1
             if t.qa_failures > self.config.max_fix_attempts_before_restart:
                 # Integration conflicts can poison assumptions too; use the same clean-restart policy.
-                checkpoint_commit = self._clean_restart(t, worktree, plan, evidence)
+                checkpoint_commit = self._clean_restart(t, worktree, evidence)
             else:
                 fix = self._call(
-                    same_implementer_fix(t, evidence, t.qa_failures,
-                                         fresh_plan=plan if not t.implementer_session_id else None)
+                    same_implementer_fix(t, evidence, t.qa_failures, plan=self._plan_for_new_session(t))
                     + agent_handoff_context(t, self.config.evidence_max_chars),
                     cwd=worktree,
                     role="implementer",
@@ -1140,7 +954,7 @@ class Orchestrator:
                 self._guard_agent_changes(t, worktree)
                 checkpoint_commit = checkpoint(worktree, f"manager checkpoint: {t.task_id} integration conflict repair")
         t.checkpoint_commit = checkpoint_commit
-        qa_result = self._run_qa(t, plan, checkpoint_commit)
+        qa_result = self._run_qa(t, checkpoint_commit)
         if str(qa_result.get("verdict", "")).upper() != "PASS":
             # Re-enter the normal execution loop with the concrete recheck evidence.
             t.qa_failures += 1
@@ -1165,7 +979,8 @@ class Orchestrator:
 
     def _post_merge(self, t: BacklogTask) -> None:
         assert self.state is not None
-        if self.state.qa_passes_since_review >= self.config.qa_passes_per_code_review:
+        every = self.config.qa_passes_per_code_review
+        if every is not None and self.state.qa_passes_since_review >= every:
             t.status = TaskStatus.CODE_REVIEW
             self._sync_backlog(commit_integration=True)
             if not self._run_code_review():

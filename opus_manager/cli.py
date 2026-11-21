@@ -371,16 +371,14 @@ def main(argv: list[str] | None = None) -> int:
                 if task is None or not task.blocked:
                     raise ManagerError("retry requires an existing blocked task")
                 manager._recover_interrupted_tasks()
-                needs_review = task.metadata.get("blocked_kind") == "plan_rework_limit"
                 task.blocked_reason = None
                 task.metadata.pop("blocked_kind", None)
                 task.metadata.pop("failure_signature", None)
                 task.metadata.pop("identical_failures", None)
                 task.qa_failures = 0
                 task.generation = 0
-                task.plan_reworks = 0
                 task.implementer_session_id = None
-                task.status = (TaskStatus.PLAN_REVIEW if needs_review else TaskStatus.READY) if task.plan_path else TaskStatus.UNPLANNED
+                task.status = TaskStatus.READY if task.worktree_path else TaskStatus.UNPLANNED
                 task.metadata["resume_mode"] = "implementation"
                 manager._event("OPERATOR_RETRY", task_id=task.task_id)
                 manager._sync_backlog()

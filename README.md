@@ -1,7 +1,7 @@
 # Task Harbor
 
-Work through your team's Python maintenance backlog with Claude Code or Codex. Task Harbor plans tasks,
-implements them in Git worktrees, runs your checks, and collects the results
+Work through your team's Python maintenance backlog with Claude Code or Codex. Task Harbor has one
+agent session plan and implement each task in a Git worktree, has a separate agent verify it, runs your checks, and collects the results
 on a local branch for review. It does not push changes.
 
 ## Install
@@ -162,7 +162,7 @@ reuses the publication branch and matching open draft.
 
 To take over a task before it integrates, request a stop and wait for the run to
 pause. Takeover prints the task worktree and a saved handoff packet with the
-approved plan, acceptance criteria, and last verification evidence. Edit the
+implementer's saved plan, acceptance criteria, and last verification evidence. Edit the
 task branch in that worktree, then hand it back and resume.
 
 ```sh

@@ -13,19 +13,15 @@ class Config:
     effort: str = "medium"
     claude_bin: str = "claude"
     codex_bin: str = "codex"
-    max_active_planners: int = 4
     max_fix_attempts_before_restart: int = 2
     max_fresh_implementer_generations: int = 3
-    max_plan_reworks: int = 2
     max_code_review_fix_attempts: int = 2
-    qa_passes_per_code_review: int = 3
+    # Cumulative code review across merged tasks is opt-in; set a number of merges to enable it.
+    qa_passes_per_code_review: int | None = None
     agent_timeout_seconds: int = 3600
-    max_turns_manager: int = 12
-    max_turns_planner: int = 30
     max_turns_implementer: int = 80
     max_turns_qa: int = 40
     max_turns_reviewer: int = 50
-    max_turns_diagnosis: int = 50
     max_manager_cycles: int = 1000
     final_code_review: bool = False
     max_agent_calls: int | None = None
@@ -40,7 +36,6 @@ class Config:
     required_env: list[str] = field(default_factory=list)
     verification_artifacts: list[str] = field(default_factory=list)
     require_verification: bool = False
-    workflow: str = "standard"
     repeated_failure_limit: int = 4
     protected_paths: list[str] = field(default_factory=lambda: [
         ".git", ".manager", ".env", ".env.*", "**/.env", "**/.env.*",
@@ -58,8 +53,6 @@ class Config:
     task_branch_prefix: str = "manager/task"
 
     def __post_init__(self) -> None:
-        if self.workflow not in {"standard", "adaptive"}:
-            raise ValueError("workflow must be standard or adaptive")
         if type(self.agent_cli_memory) is not bool:
             raise ValueError("agent_cli_memory must be a boolean")
         if type(self.require_verification) is not bool:
@@ -75,16 +68,17 @@ class Config:
                 raise ValueError("Set model to a GPT model available in your Codex account when provider=codex")
             if self.max_run_cost_usd is not None or self.max_call_cost_usd is not None:
                 raise ValueError("Codex dollar budgets are unsupported; set max_run_cost_usd and max_call_cost_usd to null and use call limits")
-        nonnegative = {"max_fix_attempts_before_restart", "max_plan_reworks", "max_code_review_fix_attempts"}
+        nonnegative = {"max_fix_attempts_before_restart", "max_code_review_fix_attempts"}
         for name, value in asdict(self).items():
             if name.startswith("max_turns_") or name in nonnegative | {
-                "max_active_planners", "max_fresh_implementer_generations", "qa_passes_per_code_review",
+                "max_fresh_implementer_generations",
                 "agent_timeout_seconds", "max_manager_cycles", "verification_timeout_seconds", "evidence_max_chars",
             }:
                 if type(value) is not int or value < (0 if name in nonnegative else 1):
                     raise ValueError(f"Invalid {name}: {value!r}")
-        if self.max_active_planners > 4:
-            raise ValueError("max_active_planners cannot exceed 4")
+        every = self.qa_passes_per_code_review
+        if every is not None and (type(every) is not int or every < 1):
+            raise ValueError("qa_passes_per_code_review must be a positive integer or null")
         if self.max_agent_calls is not None and (type(self.max_agent_calls) is not int or self.max_agent_calls < 1):
             raise ValueError("max_agent_calls must be a positive integer")
         if self.max_task_agent_calls is not None and (type(self.max_task_agent_calls) is not int or self.max_task_agent_calls < 1):

@@ -12,7 +12,6 @@ runs nothing. Put the commands you trust in `.manager/config.json`, then run
   "required_env": [],
   "require_verification": true,
   "verification_artifacts": [],
-  "workflow": "standard",
   "repeated_failure_limit": 4
 }
 ```
@@ -60,18 +59,16 @@ task-harbor resume --run-id RUN_ID
 ```
 
 Acceptance IDs follow the order in the backlog: AC-1, AC-2, and so on. Unanswered
-questions block the task. A plan reviewer can also ask questions; only the
-operator supplies executable commands. Importing a changed agreement affects
+questions block the task. The implementer can also ask questions instead of
+guessing; only the operator supplies executable commands. Importing a changed agreement affects
 future runs, not agreements already saved in a run.
 
 `allowed_paths` uses Python fnmatch patterns against repository-relative paths.
 Changes outside those paths fail QA. Other constraints are supplied to the agents
 and require review; they are not all mechanically enforceable.
 
-Set `workflow` to `adaptive` to skip model planning and plan review for low-risk
-tasks only when all criteria have checks, allowed paths are declared, and every
-question is answered. Independent QA and a focused code review remain. Standard
-is the default. Repeated identical failures with an unchanged Git tree stop after
+Set `"risk": "high"` in a task agreement to add a focused code review of that
+task after QA passes. Repeated identical failures with an unchanged Git tree stop after
 `repeated_failure_limit` attempts; use retry after addressing the cause.
 
 ## Inspect what actually happened

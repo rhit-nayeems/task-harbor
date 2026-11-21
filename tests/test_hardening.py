@@ -17,10 +17,10 @@ from test_orchestrator_integration import FakeClaude, init_repo
 
 
 @pytest.mark.parametrize("values", [
-    {"max_active_planners": 0}, {"max_active_planners": 5}, {"agent_timeout_seconds": -1},
-    {"max_plan_reworks": -1}, {"qa_passes_per_code_review": 0}, {"max_agent_calls": True},
+    {"max_fresh_implementer_generations": 0}, {"qa_passes_per_code_review": True}, {"agent_timeout_seconds": -1},
+    {"max_fix_attempts_before_restart": -1}, {"qa_passes_per_code_review": 0}, {"max_agent_calls": True},
     {"max_run_cost_usd": float("nan")}, {"max_call_cost_usd": 0},
-    {"workflow": "random"}, {"verification_commands": "pytest"}, {"manager_dir": "../outside"},
+    {"evidence_max_chars": 0}, {"verification_commands": "pytest"}, {"manager_dir": "../outside"},
 ])
 def test_invalid_config(values):
     with pytest.raises(ValueError):
@@ -107,11 +107,11 @@ def test_repair_recovery_keeps_intent(tmp_path):
     assert task.metadata["resume_mode"] == "repair"
 
 
-def test_restart_limit_applies_before_diagnosis(tmp_path):
+def test_restart_limit_applies_before_any_call(tmp_path):
     task = BacklogTask("T", "Task", generation=2)
     manager = make_manager(tmp_path, {"T": task})
     with pytest.raises(RunStopped, match="generation limit"):
-        manager._clean_restart(task, tmp_path, "plan", "evidence")
+        manager._clean_restart(task, tmp_path, "evidence")
     assert not manager.usage.path.exists()
 
 
@@ -136,19 +136,9 @@ def test_preflight_failure_skips_model_qa(tmp_path):
     init_repo(repo)
     manager = Orchestrator.start(repo, Config(verification_commands=[f'"{sys.executable}" -c "raise SystemExit(1)"']))
     task = manager.state.tasks["TASK-001"]
-    result = manager._run_qa(task, "plan", manager.state.base_commit)
+    result = manager._run_qa(task, manager.state.base_commit)
     assert result["verdict"] == "FAIL"
     assert result["checkpoint_commit"] == manager.state.base_commit
-    assert not manager.usage.path.exists()
-
-
-def test_backlog_only_change_skips_model_review(tmp_path):
-    repo = tmp_path / "repo"
-    init_repo(repo)
-    manager = Orchestrator.start(repo, Config())
-    task = manager.state.tasks["TASK-001"]
-    task.plan_base_commit = manager.state.base_commit
-    assert manager._ensure_plan_current(task)
     assert not manager.usage.path.exists()
 
 
@@ -170,7 +160,7 @@ def test_optional_final_review_and_reports(tmp_path):
 
 def test_cli_stop_report_retry_and_cleanup_lock(tmp_path):
     manager = make_manager(tmp_path, {"T": BacklogTask("T", "Task", status=TaskStatus.UNPLANNED,
-        plan_path="plan.md", blocked_reason="rework limit", metadata={"blocked_kind": "plan_rework_limit"})})
+        blocked_reason="generation limit", metadata={"blocked_kind": "qa_generation_limit"})})
     manager._persist()
     prefix = ["--repo", str(manager.repo)]
     assert main(prefix + ["stop", "--run-id", "recovery"]) == 0
@@ -186,7 +176,7 @@ def test_cli_stop_report_retry_and_cleanup_lock(tmp_path):
         manager._release_run_lock()
     assert main(prefix + ["retry", "--run-id", "recovery", "--task", "T"]) == 0
     saved = json.loads(manager.paths.state_file.read_text(encoding="utf-8"))
-    assert saved["tasks"]["T"]["status"] == "PLAN_REVIEW"
+    assert saved["tasks"]["T"]["status"] == "UNPLANNED" and saved["tasks"]["T"]["blocked_reason"] is None
 
 
 def test_task_call_budget_is_independent(tmp_path):
@@ -212,17 +202,16 @@ def test_budget_stop_is_persisted_and_resume_rechecks_it(tmp_path):
     assert len(reloaded.usage.read()["calls"]) == 1
 
 
-def test_finished_parallel_plans_survive_budget_stop(tmp_path):
+def test_budget_stop_keeps_merged_work_and_uses_two_calls_per_task(tmp_path):
     repo = tmp_path / "repo"
     init_repo(repo)
     manager = Orchestrator.start(repo, Config(max_agent_calls=3))
-    for task in manager.state.tasks.values():
-        task.dependencies = []
     manager.agent = FakeClaude()
     manager.run()
-    assert manager.state.paused
-    assert all(t.status == TaskStatus.PLAN_REVIEW for t in manager.state.tasks.values())
-    assert all((repo / t.plan_path).exists() for t in manager.state.tasks.values())
+    assert manager.state.paused and "budget" in manager.state.stop_reason
+    assert manager.state.tasks["TASK-001"].status == TaskStatus.COMPLETE
+    assert [call["role"] for call in manager.usage.read()["calls"]] == ["implementer", "read_only", "implementer"]
+    assert (repo / manager.state.tasks["TASK-001"].plan_path).read_text(encoding="utf-8").startswith("## Plan")
 
 
 def test_claude_receives_estimated_call_cap(monkeypatch, tmp_path):

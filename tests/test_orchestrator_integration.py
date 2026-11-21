@@ -27,21 +27,10 @@ class FakeClaude:
         return self._r("OK")
 
     def run(self, prompt, *, cwd, role, max_turns, resume_session=None, env=None):
-        if "Choose up to" in prompt and "tasks to send" in prompt:
-            ids = []
-            data_start = prompt.find("Eligible candidates:")
-            data = prompt[data_start:].split("Return ONLY JSON:", 1)[0]
-            import re
-            ids = re.findall(r'"id":\s*"([^"]+)"', data)
-            return self._r(json.dumps({"task_ids": ids[:4], "reason": "priority"}))
-        if "You are the planner" in prompt:
-            return self._r("# Plan\nInspect, implement, and verify.\n\n## Acceptance mapping\nMap acceptance to tests.")
-        if "IT Manager reviewing a planner" in prompt:
-            return self._r(json.dumps({"verdict": "APPROVED", "feedback": "", "material_risks": []}))
-        if "You are the implementer" in prompt and "approved plan" in prompt:
-            task_id = json.loads(prompt.split("Task:\n",1)[1].split("\n\nApproved plan:",1)[0])["id"]
+        if "You are the implementer" in prompt:
+            task_id = json.loads(prompt.split("Task:\n", 1)[1].split("\n\nFirst inspect", 1)[0])["id"]
             (Path(cwd) / f"{task_id}.txt").write_text(f"implemented {task_id}\n")
-            return self._r("implemented")
+            return self._r("## Plan\nInspect, implement, and verify.\n\n## Acceptance mapping\nAC-1: file present.")
         if "independent QA agent" in prompt:
             return self._r(json.dumps({
                 "verdict": "PASS", "summary": "verified",
@@ -278,7 +267,7 @@ def test_switch_agent_resumes_repair(tmp_path: Path, monkeypatch, capsys):
     assert completed.status == TaskStatus.COMPLETE
     assert completed.checkpoint_commit != paused_commit
     calls = original.usage.read()["calls"]
-    assert [call["provider"] for call in calls] == ["claude"] * 4 + ["codex"] * 2
+    assert [call["provider"] for call in calls] == ["claude"] * 2 + ["codex"] * 2
 
 
 def test_switch_agent_rechecks_passed_qa(tmp_path: Path, monkeypatch):
@@ -349,7 +338,7 @@ def test_desktop_revision_returns_fresh_evidence(tmp_path, monkeypatch):
         def run(self, prompt, *, cwd, role, max_turns, resume_session=None, env=None):
             assert note in prompt
             if role == "implementer":
-                if "approved plan to production quality" in prompt:
+                if "You are the implementer for this task" in prompt:
                     assert head(Path(cwd)) == previous
                     assert resume_session is None and Path(cwd) != Path(task.worktree_path)
                     return self._r("No changes made")
@@ -377,7 +366,7 @@ def test_desktop_revision_returns_fresh_evidence(tmp_path, monkeypatch):
     assert detail["revision_verification"]["status"] == "PASS"
     assert "Result documented" in detail["revision_files"][0]["diff"]
     assert detail["reviews"][0]["checkpoint"] == previous and old_evidence.is_file()
-    assert len(revised.usage.read()["calls"]) == 9
+    assert len(revised.usage.read()["calls"]) == 7  # 2 for the first run, 5 for the revision
 
 
 class EscalationClaude:
@@ -395,13 +384,7 @@ class EscalationClaude:
     def run(self, prompt, *, cwd, role, max_turns, resume_session=None, env=None):
         if resume_session:
             self.resume_ids.append(resume_session)
-        if "Choose up to" in prompt and "tasks to send" in prompt:
-            return self._r(json.dumps({"task_ids": ["TASK-001"], "reason": "only task"}))
-        if "You are the planner" in prompt:
-            return self._r("# Plan\nImplement correctly.\n\n## Acceptance mapping\nVerify behavior.")
-        if "IT Manager reviewing a planner" in prompt:
-            return self._r(json.dumps({"verdict": "APPROVED", "feedback": "", "material_risks": []}))
-        if "You are the implementer" in prompt and "approved plan" in prompt:
+        if "You are the implementer" in prompt:
             (Path(cwd) / "bad.txt").write_text("bad\n")
             return self._r("initial implementation", sid="poison-session")
         if "repair attempt" in prompt:
@@ -416,16 +399,8 @@ class EscalationClaude:
                 "failures": [] if passed else ["Expected good.txt; only bad.txt exists"],
                 "risks": [],
             }))
-        if "handling a third QA failure" in prompt:
-            return self._r(json.dumps({"role": "INVESTIGATOR", "question": "Why is expected output absent?", "reason": "localized repro"}))
-        if "independent investigator" in prompt:
-            return self._r(json.dumps({
-                "findings": ["bad.txt exists and expected good.txt is absent"],
-                "scope": "localized",
-                "neutral_failure_note": "Current implementation writes the wrong output artifact.",
-                "uncertainties": [],
-            }))
         if "fresh implementer taking over" in prompt:
+            assert "initial implementation" not in prompt  # The old session's plan and reasoning stay out.
             (Path(cwd) / "good.txt").write_text("good\n")
             return self._r("fresh implementation", sid="fresh-session")
         raise AssertionError(f"Unexpected prompt: {prompt[:240]}")

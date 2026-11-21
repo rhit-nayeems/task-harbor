@@ -2,17 +2,28 @@
 
 ## Control plane vs reasoning plane
 
-**Control plane (Python):** state transitions, dependency gates, priority candidates, planner cap, local Git isolation, session persistence, QA independence, retry counters, clean-context boundary, plan-staleness checks, post-merge review accounting, interruption recovery, protected paths, atomic state persistence, and stopping conditions.
+**Control plane (Python):** state transitions, dependency gates, priority ordering, local Git isolation, session persistence, QA independence, retry counters, clean-context boundary, post-merge review accounting, interruption recovery, protected paths, atomic state persistence, and stopping conditions.
 
-**Reasoning plane (Claude Opus):** scheduling judgment among eligible work, repository analysis, planning, plan quality judgment, implementation strategy, QA evidence selection, investigator-vs-auditor classification, diagnosis, and code-review severity.
+**Reasoning plane (the coding agent):** repository analysis, planning, implementation strategy, clarifying questions, QA evidence selection, failure diagnosis, and code-review severity.
 
 The harness intentionally avoids reducing engineering tasks to line-by-line generated instructions.
 
-## Why only planners are parallel in v0.3
+## One session plans and implements
 
-The supervisor's workflow clearly benefits from parallel planning. Parallel write-capable agents are a different problem: even with independent worktrees, their branches are based on snapshots that can diverge and create semantic conflicts that Git cannot detect. v0.3 therefore serializes implementations while leaving the worktree/branch boundaries in place.
+Earlier versions ran up to four parallel planners, a separate plan reviewer, and
+a plan re-review whenever another task merged first. Each was a cold start that
+re-read the repository, so a task cost at least four model calls before any
+repair. Coding depends on shared context, which fits a single agent better than
+handoffs between agents. The implementer now inspects, plans, and implements in
+one session, and either asks questions without editing or reports its plan and
+acceptance mapping, which the harness saves under `plans/`. Independent QA is the
+only other call on the happy path.
 
-A future version can safely add parallel implementers by adding a manager-level conflict-risk decision, file/semantic overlap signals, integration queues, and first-class conflict repair. It should not simply raise a thread-pool size.
+Tasks run one at a time, each from the current integration branch, so no plan can
+go stale. Parallel write-capable agents remain a separate problem: branches from
+diverging snapshots can create semantic conflicts that Git cannot detect. Adding
+them safely needs conflict-risk decisions, overlap signals, an integration queue,
+and first-class conflict repair, not a larger thread pool.
 
 ## Clean restart semantics
 
@@ -20,15 +31,15 @@ A future version can safely add parallel implementers by adding a manager-level 
 
 ## Durable transition semantics
 
-Agent calls are not treated as atomic. Before a long-running implementation or QA call, the manager persists the transition and relevant checkpoint. On resume, transient states are converted into idempotent recovery work: restart a planner, resume/freshen implementation, repeat QA at the exact checkpoint, continue a repair from persisted evidence, or retry a QA-passed merge. QA pass accounting is keyed by checkpoint so replay cannot double-count it.
+Agent calls are not treated as atomic. Before a long-running implementation or QA call, the manager persists the transition and relevant checkpoint. On resume, transient states are converted into idempotent recovery work: resume/freshen implementation, repeat QA at the exact checkpoint, continue a repair from persisted evidence, or retry a QA-passed merge. QA pass accounting is keyed by checkpoint so replay cannot double-count it.
 
 An OS-held per-run lock prevents two manager processes from advancing the same state and event stream concurrently. The operating system releases the lock if the owning process exits, so a service supervisor can safely restart and resume the run.
 
-Operational blocks such as exhausted plan rework, repeated QA generations, and integration conflicts are distinct from derived dependency/acceptance blocks. Recomputing dependencies cannot accidentally erase a human-escalation condition.
+Operational blocks such as repeated QA generations and integration conflicts are distinct from derived dependency/acceptance blocks. Recomputing dependencies cannot accidentally erase a human-escalation condition.
 
 ## Review cadence
 
-`qa_passes_since_review` is durable state. On the configured threshold, the reviewer examines the cumulative integration-branch diff since `last_review_commit`. Blocking findings go through a separate review-fix → QA recheck → re-review loop before the checkpoint advances.
+Cumulative review is opt-in. `qa_passes_since_review` is durable state. When `qa_passes_per_code_review` is set and reached, the reviewer examines the cumulative integration-branch diff since `last_review_commit`. Blocking findings go through a separate review-fix → QA recheck → re-review loop before the checkpoint advances.
 
 ## Source of truth
 
@@ -36,8 +47,7 @@ Operational blocks such as exhausted plan rework, repeated QA generations, and i
 
 ## v0.3 usage and verification
 
-Scheduling defaults to Python priority ordering. Model selection is optional.
-Backlog-only diffs do not require plan revalidation. Configured checks run before
+Scheduling uses Python priority ordering. Configured checks run before
 model task QA, with checkpoint IDs, exit codes, timeouts, and bounded output.
 QA must cover distinct acceptance IDs; criterion-text matching remains supported
 for older responses only when it unambiguously identifies a single criterion.

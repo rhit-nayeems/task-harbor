@@ -72,12 +72,12 @@ def test_contract_question_answer_and_resume(tmp_path, capsys):
     assert resumed.state.tasks["TASK-001"].metadata["contract"]["answers"]["Q-1"] == "UTF-8"
 
 
-def test_adaptive_agreement_evidence_and_reproduction(tmp_path):
+def test_high_risk_agreement_evidence_and_reproduction(tmp_path):
     repo = project(tmp_path)
     check = command("from pathlib import Path; assert Path('TASK-001.txt').exists()")
-    atomic_write_json(repo / ".manager/contracts.json", {"TASK-001": {"risk": "low", "allowed_paths": ["TASK-001.txt"],
+    atomic_write_json(repo / ".manager/contracts.json", {"TASK-001": {"risk": "high", "allowed_paths": ["TASK-001.txt"],
                       "acceptance_checks": {"AC-1": [check]}, "reproduction_commands": [check]}})
-    cfg = Config(workflow="adaptive", max_agent_calls=3, qa_passes_per_code_review=99)
+    cfg = Config(max_agent_calls=3)
     manager = Orchestrator.start(repo, cfg)
     manager.agent = FakeClaude()
     manager.run()
@@ -219,20 +219,29 @@ def test_reviewer_questions_survive_restart_without_overwriting_answers(tmp_path
         "questions": {"Q-2": "Existing question"}, "answers": {"Q-2": "Existing answer"}}})
     class AskingAgent(FakeClaude):
         def run(self, prompt, **kwargs):
-            if "IT Manager reviewing a planner" in prompt:
-                return self._r(json.dumps({"verdict": "NEEDS_CLARIFICATION", "questions": ["Which format?"]}))
+            if "You are the implementer" in prompt:
+                return self._r(json.dumps({"status": "NEEDS_CLARIFICATION", "questions": ["Which format?"]}))
             return super().run(prompt, **kwargs)
     manager = Orchestrator.start(repo, Config())
     manager.agent = AskingAgent()
     manager.run()
+    asked = manager.state.tasks["TASK-001"]
+    assert asked.metadata["blocked_kind"] == "clarification" and asked.status == TaskStatus.UNPLANNED
+    assert asked.implementer_session_id is None and len(manager.usage.read()["calls"]) == 1
     resumed = Orchestrator.resume(repo, Config(), manager.state.run_id)
     contract = resumed.state.tasks["TASK-001"].metadata["contract"]
     assert contract["questions"] == {"Q-2": "Existing question", "Q-1": "Which format?"}
     assert contract["answers"]["Q-2"] == "Existing answer"
     assert main(["--repo", str(repo), "answer", "--run-id", manager.state.run_id,
                  "--task", "TASK-001", "--question", "Q-1", "--text", "UTF-8"]) == 0
+
+    class AnsweredAgent(FakeClaude):
+        def run(self, prompt, **kwargs):
+            if "You are the implementer" in prompt:
+                assert '"Q-1": "UTF-8"' in prompt  # The answer reaches the next implementer session.
+            return super().run(prompt, **kwargs)
     resumed = Orchestrator.resume(repo, Config(), manager.state.run_id)
-    resumed.agent = FakeClaude()
+    resumed.agent = AnsweredAgent()
     resumed.run()
     assert resumed.state.tasks["TASK-001"].status == TaskStatus.COMPLETE
 

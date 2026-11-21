@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 from enum import StrEnum
 from typing import Any
 
@@ -60,7 +60,6 @@ class BacklogTask:
     blocked_reason: str | None = None
     plan_path: str | None = None
     plan_base_commit: str | None = None
-    plan_reworks: int = 0
     implementer_session_id: str | None = None
     worktree_path: str | None = None
     branch_name: str | None = None
@@ -94,7 +93,8 @@ class BacklogTask:
 
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> "BacklogTask":
-        x = dict(d)
+        # Ignore fields from older versions, such as plan_reworks.
+        x = {key: value for key, value in d.items() if key in {f.name for f in fields(cls)}}
         x["priority"] = Priority(x.get("priority", Priority.CORE))
         x["status"] = TaskStatus(x.get("status", TaskStatus.UNPLANNED))
         return cls(**x)
@@ -111,7 +111,6 @@ class ManagerState:
     tasks: dict[str, BacklogTask] = field(default_factory=dict)
     qa_passes_since_review: int = 0
     last_review_commit: str | None = None
-    active_planners: list[str] = field(default_factory=list)
     event_seq: int = 0
     paused: bool = False
     stop_reason: str | None = None
@@ -137,6 +136,7 @@ class ManagerState:
 
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> "ManagerState":
-        x = dict(d)
+        # Ignore fields from older versions, such as active_planners.
+        x = {key: value for key, value in d.items() if key in {f.name for f in fields(cls)}}
         x["tasks"] = {k: BacklogTask.from_dict(v) for k, v in x.get("tasks", {}).items()}
         return cls(**x)

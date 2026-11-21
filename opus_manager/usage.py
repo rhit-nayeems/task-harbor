@@ -45,7 +45,7 @@ class UsageLedger:
                 remaining = cfg.max_run_cost_usd - spent
                 if remaining < 0.01:
                     raise RunStopped("Estimated run cost budget exhausted (including outstanding reservations)")
-                cap = min(cap or remaining / cfg.max_active_planners, remaining)
+                cap = min(cap or remaining, remaining)
             call_id = uuid.uuid4().hex
             calls.append({"id": call_id, "role": role, "task": task, "status": "pending",
                           "provider": cfg.provider, "model": cfg.model, "started_at": time.time(), "reserved_usd": cap, "cost_usd": None})

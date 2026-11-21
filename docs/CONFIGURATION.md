@@ -12,14 +12,13 @@ the manager before editing them. Missing settings use the defaults in
 | `model` | `opus` | Model identifier passed to the selected CLI |
 | `effort` | `medium` | Reasoning effort; supported values depend on the model |
 | `claude_bin` / `codex_bin` | `claude` / `codex` | CLI executable name or path |
-| `max_active_planners` | `4` | Concurrent planners, from 1 to 4 |
 | `verification_commands` | `[]` | Shell commands to run before task QA |
 | `verification_timeout_seconds` | `300` | Timeout for each verification command |
 | `agent_timeout_seconds` | `3600` | Timeout for each agent invocation |
 | `max_agent_calls` | `null` | Total calls allowed for the run |
 | `max_task_agent_calls` | `null` | Calls allowed for an individual task |
 | `max_run_cost_usd` / `max_call_cost_usd` | `null` | Estimated Claude spending caps |
-| `qa_passes_per_code_review` | `3` | Review frequency |
+| `qa_passes_per_code_review` | `null` | Run a cumulative code review after this many merged tasks; `null` turns it off |
 | `final_code_review` | `false` | Review a remaining partial batch when the run ends |
 | `keep_task_worktrees` | `true` | Keep task worktrees for inspection |
 | `agent_cli_memory` | `false` | Let launched agents use the CLI's own self-written memory |
@@ -144,7 +143,7 @@ Call counts persist across stops, retries, and resumes. Task limits apply to
 calls associated with that task; scheduling and cumulative review use the run
 limit. Increase a limit explicitly if you want a run to continue past it.
 
-Calls reserve their budget before starting, including parallel planners. If a
+Calls reserve their budget before starting. If a
 call is interrupted without reporting cost, its reservation stays in place.
 Missing cost is unknown, not zero. Codex reports tokens but no dollar cost.
 
@@ -171,4 +170,4 @@ dependencies remain enforced. `resume` clears an explicit stop request.
 ## Verification and task agreements
 
 See [the verification guide](VERIFICATION.md) for environment recipes, strict
-checks, retained artifacts, clarification, and the opt-in adaptive workflow.
+checks, retained artifacts, clarification, and high-risk focused review.

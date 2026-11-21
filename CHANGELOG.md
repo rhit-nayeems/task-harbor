@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Plan and implement each task in one agent session. Remove the parallel planners, the plan-review agent, plan rework, and plan re-review after other tasks merge. A task now typically takes two model calls: the implementer and independent QA. The implementer's plan and acceptance mapping are saved under `plans/`.
+- The implementer can return questions instead of editing when a material decision is missing; the task is blocked until the questions are answered, and the next session receives the answers.
+- QA no longer receives the implementer's plan, and a clean restart after repeated failures is one fresh session with an evidence packet instead of separate classify, diagnose, and restart calls.
+- Make cumulative code review opt-in: `qa_passes_per_code_review` now defaults to `null`. Remove the `adaptive` workflow; use `"risk": "high"` in a task agreement for a focused review. Remove the `max_active_planners`, `max_plan_reworks`, `max_turns_manager`, `max_turns_planner`, `max_turns_diagnosis`, and `workflow` settings. Older configuration and run files that contain them still load.
 - Remove the Textual terminal dashboard and the `tui` command. `task-harbor` with no command now opens the workspace, in a native window with the `desktop` extra or in your browser otherwise. Textual is no longer a dependency.
 - Remove voice capture (whisper.cpp transcription, recording, and Voice settings). Typed notes capture remains.
 - Remove `init` (use `setup`), the `opus-harbor` and `opus-manager` command aliases, the model-based `scheduler` setting, and Claude-specific compatibility aliases. Existing configuration files that still set `scheduler` keep loading.
