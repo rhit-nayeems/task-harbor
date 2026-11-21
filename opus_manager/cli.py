@@ -100,6 +100,8 @@ Python fallback: python -m task_harbor
     sub.add_parser("validate", help="Validate backlog structure and dependency graph without running agents")
     check = sub.add_parser("check", help="Read-only readiness audit; no model calls or project commands")
     check.add_argument("--json", action="store_true", help="Print machine-readable readiness results")
+    check.add_argument("--connections", action="store_true",
+                       help="Also check agent, GitHub, and tracker sign-ins with each CLI's local status command")
     runs = sub.add_parser("runs", help="List saved run snapshots without calling agents")
     runs.add_argument("--json", action="store_true", help="Print machine-readable run summaries")
     runs.add_argument("--status", choices=["unfinished", "paused", "complete"], help="Filter saved run status")

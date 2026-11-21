@@ -123,13 +123,21 @@ def saved_runs(repo: Path, status: str | None = None) -> dict:
 
 def run_offline(args, repo: Path) -> int:
     result = readiness(repo) if args.command == "check" else saved_runs(repo, args.status)
+    if args.command == "check" and getattr(args, "connections", False):
+        from .insights import connections
+        result["connections"] = connections(read_config(repo))
     if args.json:
         print(json.dumps(result, indent=2))
     elif args.command == "check":
         for item in result["checks"]:
             print(f"{item['status'].upper():7} {item['name']}: {item['detail']}")
         print("Ready for a run." if result["ready"] else "Resolve the errors above before starting.")
-        print("No model calls or project commands executed. Authentication is not tested.")
+        if "connections" in result:
+            from .insights import connection_lines
+            print("\n".join(connection_lines(result["connections"])))
+            print("No model calls or project commands executed. Sign-ins were checked with each CLI's status command.")
+        else:
+            print("No model calls or project commands executed. Authentication is not tested; add --connections to check sign-ins.")
     else:
         for run in result["runs"]:
             print(f"{run['id']}  {run['status']}  {run['completed']}/{run['total']} complete  "

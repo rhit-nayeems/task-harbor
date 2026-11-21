@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add **Insights** to the workspace. **Usage** shows accepted changes, minutes per accepted change, agent calls, reported cost, prompt-cache reuse, and changes awaiting review, with a chart of calls per day and tables by role and model. **Connections** shows whether Claude Code, Codex, and GitHub are installed and signed in, which trackers are configured, and how to fix what is missing. No model calls; tokens are never displayed.
+- Add `task-harbor check --connections`, and end `task-harbor ledger` with agent usage across all runs.
 - Suggest acceptance criteria for roadmap items that have none with one agent call, from the preview's **Suggest criteria** button or `task-harbor roadmap FILE --suggest`. Suggestions are never queued unreviewed.
 - Tick roadmap checkboxes for items whose ticket a human accepted, after a diff, from the preview or with `--mark-done`. Completed tickets are no longer listed as missing from the roadmap.
 - Add `task-harbor import-issue --label LABEL --tracker linear` for open Linear issues with a label.

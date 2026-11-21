@@ -139,13 +139,28 @@ task-harbor check
 task-harbor manage
 ```
 
-`check` reads local configuration without calling a model. `manage` starts agent
+`check` reads local configuration without calling a model. Add `--connections`
+to also check your Claude Code, Codex, and GitHub sign-ins with each CLI's own
+status command, and which issue trackers are configured. `manage` starts agent
 work and prints a run ID. Commit your project changes before starting; use
 `task-harbor preflight --run-checks` to test your configured checks first.
 Open the workspace with `task-harbor`. It shows the ticket queue, saved runs,
 task progress, and evidence. It uses a native window when the `desktop` extra is
 installed (`python -m pip install "task-harbor[desktop]"`) and your browser
 otherwise. Closing the workspace does not stop a run.
+
+Choose **Insights** in the workspace for two views:
+
+- **Usage:** accepted changes, your minutes per accepted change, agent calls,
+  reported cost, how much input the provider served from its prompt cache, and
+  changes awaiting review. A chart shows agent calls per day for the last two
+  weeks, with tables by role and by model.
+- **Connections:** whether Claude Code, Codex, and GitHub are installed and
+  signed in, which issue trackers are configured, and how to fix anything
+  missing. Harbor uses each tool's own sign-in and never displays tokens.
+
+Nothing in Insights calls a model. Costs are the estimates the agent CLIs
+report; calls without a reported cost are shown as unknown, not free.
 
 ## Review and resume
 
@@ -181,6 +196,9 @@ change, counting attempts that were rejected or abandoned:
 task-harbor feedback --run-id RUN_ID --task TASK_ID --outcome accepted --minutes 5 --supervision-minutes 2 --repair-minutes 0
 task-harbor ledger
 ```
+
+`ledger` ends with agent usage across all runs: calls, tokens, cache reuse, and
+reported cost by role and by model. `ledger --json` includes the same data.
 
 When a task leaves out a decision that would change the result, the implementer
 asks one question with up to three suggested answers instead of guessing. The

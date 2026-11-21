@@ -137,10 +137,12 @@ def _number(value, unit=""):
 def ledger_command(repo: Path, args) -> int:
     from .offline import read_config
     cfg = read_config(repo)
+    from .insights import usage_lines, usage_stats
     rows = ticket_ledger(repo / cfg.manager_dir / "runs")
     result = summary(rows)
+    usage = usage_stats(repo / cfg.manager_dir / "runs")
     if args.json:
-        print(json.dumps({"summary": result, "tickets": list(rows.values())}, indent=2))
+        print(json.dumps({"summary": result, "usage": usage, "tickets": list(rows.values())}, indent=2))
         return 0
     print(f"{result['accepted']} accepted of {result['attempted']} attempted tickets")
     print(f"Per accepted change, including attempts that were not accepted:")
@@ -158,4 +160,5 @@ def ledger_command(repo: Path, args) -> int:
     for row in sorted(rows.values(), key=lambda item: item["task"]):
         print(f"  {row['task']:<12} {(row['outcome'] or row['status'] or '').lower():<14} "
               f"{row['agent_calls']:>3} calls  {row['human_minutes']:>6.1f} min  {row['title']}")
+    print("\n".join(usage_lines(usage)))
     return 0

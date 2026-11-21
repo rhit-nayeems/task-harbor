@@ -28,6 +28,7 @@ from .desktop_actions import cli_command, launch_run
 from .gitops import ensure_repo, git
 from .github_issues import read_project_issues
 from .issue_content import issue_draft
+from .insights import connections, usage_stats
 from .ledger import summary as ledger_summary, ticket_ledger
 from .memory import memory_revision, project_memory, save_memory
 from .models import TaskStatus
@@ -602,6 +603,11 @@ class Workspace:
         repo, cfg, runs = self._inputs()
         if "project" in data and data["project"] != str(repo):
             raise ValueError("The open project changed. Open the form again for this project.")
+        if name == "insights-usage":
+            return {"usage": usage_stats(runs), "ledger": ledger_summary(ticket_ledger(runs)),
+                    "review_queue_limit": cfg.review_queue_limit}
+        if name == "insights-connections":
+            return {"connections": connections(cfg), "provider": cfg.provider}
         if name == "last-github-board":
             try:
                 saved = json.loads((repo / cfg.manager_dir / "github-board.json").read_text(encoding="utf-8"))

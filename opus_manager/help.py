@@ -38,6 +38,8 @@ For Codex, use a gpt-* model and leave both dollar caps null.
 MONITOR AND CONTROL
 List saved runs with task-harbor runs (or runs --status paused).
 Use check --json and runs --json for machine-readable results.
+Use check --connections to see which agent, GitHub, and tracker sign-ins work.
+Insights in the workspace shows usage, cost, cache reuse, and connections.
 Saved run status is a snapshot, not proof that a process is running.
 The workspace refreshes while open. Viewing does not call models.
 Stop pauses after in-flight calls. Launch output: .manager/launch-logs/.

@@ -365,6 +365,136 @@ function inspector(item) {
     </dl>`;
 }
 
+// ---- Insights: usage statistics and connections -------------------------------------------
+const insightTabs = { usage: "Usage", connections: "Connections" };
+const statusText = { ready: "Ready", missing: "Needs setup", not_set: "Not configured", error: "Error" };
+let page = "tickets", insightTab = "usage", insights = {usage: null, connections: null, error: null, checking: false};
+
+async function loadInsights({connectionsOnly = false} = {}) {
+  const project = state?.path;
+  if (!project) return;
+  try {
+    if (!connectionsOnly) {
+      insights.usage = await api("/api/action", {action: "insights-usage", project});
+      if (page === "insights") render();
+    }
+    insights.checking = true;
+    if (page === "insights") render();
+    insights.connections = await api("/api/action", {action: "insights-connections", project});
+  } catch (error) {
+    insights.error = error.message;
+  } finally {
+    insights.checking = false;
+    if (page === "insights") render();
+  }
+}
+
+function money(value, known) {
+  return `$${value.toFixed(2)}${known ? "" : "*"}`;
+}
+
+function tile(label, value, note = "") {
+  return `<div class="stat-tile"><span class="stat-label">${escape(label)}</span><strong class="stat-value">${escape(value)}</strong>${note ? `<span class="stat-note">${escape(note)}</span>` : ""}</div>`;
+}
+
+function dailyChart(daily) {
+  const width = 640, height = 150, top = 10, bottom = 22, left = 30;
+  const max = Math.max(1, ...daily.map((day) => day.calls));
+  const step = (width - left) / daily.length;
+  const barWidth = Math.max(4, Math.min(22, step - 6));
+  const y = (value) => top + (height - top - bottom) * (1 - value / max);
+  const bars = daily.map((day, i) => {
+    const x = left + i * step + (step - barWidth) / 2, h = (height - bottom) - y(day.calls);
+    const r = Math.min(4, h / 2, barWidth / 2);
+    const path = h <= 0 ? "" : `<path class="bar" d="M${x},${height - bottom} v${-(h - r)} q0,${-r} ${r},${-r} h${barWidth - 2 * r} q${r},0 ${r},${r} v${h - r} z"/>`;
+    const label = new Date(`${day.date}T00:00:00Z`).toLocaleDateString([], {month: "short", day: "numeric", timeZone: "UTC"});
+    return `<g class="bar-hit" tabindex="0" data-tip="${escape(`${label}: ${day.calls} ${day.calls === 1 ? "call" : "calls"} · $${day.cost_usd.toFixed(2)}`)}">
+      <rect x="${left + i * step}" y="${top}" width="${step}" height="${height - top - bottom}" fill="transparent"/>${path}</g>`;
+  }).join("");
+  const tick = (i) => new Date(`${daily[i].date}T00:00:00Z`).toLocaleDateString([], {month: "short", day: "numeric", timeZone: "UTC"});
+  const ticks = [0, Math.floor(daily.length / 2), daily.length - 1].map((i) =>
+    `<text class="axis" x="${left + i * step + step / 2}" y="${height - 6}" text-anchor="middle">${tick(i)}</text>`).join("");
+  return `<div class="chart" id="daily-chart"><svg viewBox="0 0 ${width} ${height}" role="img" aria-label="Agent calls per day over the last ${daily.length} days">
+    <line class="baseline" x1="${left}" x2="${width}" y1="${height - bottom}" y2="${height - bottom}"/>
+    <text class="axis" x="${left - 6}" y="${y(max) + 4}" text-anchor="end">${max}</text>
+    <text class="axis" x="${left - 6}" y="${height - bottom + 4}" text-anchor="end">0</text>${bars}${ticks}</svg>
+    <div class="chart-tip" role="status" hidden></div></div>
+    <details class="table-view"><summary class="micro muted">Show as a table</summary><table class="data-table">
+      <thead><tr><th>Day</th><th>Calls</th><th>Reported cost</th></tr></thead><tbody>${daily.map((day) =>
+        `<tr><td>${escape(day.date)}</td><td>${day.calls}</td><td>$${day.cost_usd.toFixed(2)}</td></tr>`).join("")}</tbody></table></details>`;
+}
+
+function breakdown(rows, total) {
+  if (!rows.length) return '<p class="empty">No calls recorded yet.</p>';
+  return `<table class="data-table"><thead><tr><th>Name</th><th>Calls</th><th class="share-col">Share</th><th>Reported cost</th></tr></thead><tbody>${rows.map((row) =>
+    `<tr><td>${escape(row.name)}</td><td>${row.calls}</td><td class="share-col"><span class="share"><span style="width:${Math.round(100 * row.calls / Math.max(1, total))}%"></span></span></td><td>$${row.cost_usd.toFixed(2)}</td></tr>`).join("")}</tbody></table>`;
+}
+
+function usageView() {
+  if (!insights.usage) return `<p class="message">${insights.error ? escape(insights.error) : "Loading usage…"}</p>`;
+  const {usage, ledger} = insights.usage;
+  const t = usage.totals;
+  const perChange = ledger.human_minutes_per_accepted_change;
+  const tiles = [
+    tile("Accepted changes", String(ledger.accepted), `${ledger.attempted} attempted`),
+    tile("Your minutes per accepted change", perChange == null ? "—" : perChange.toFixed(1), ledger.minutes_incomplete ? "some reviews lack supervision or repair minutes" : "includes attempts that were not accepted"),
+    tile("Agent calls", String(t.calls), t.failed ? `${t.failed} failed` : `across ${t.runs} ${t.runs === 1 ? "run" : "runs"}`),
+    tile("Reported cost", money(t.cost_usd, t.cost_known), t.cost_known ? "as reported by the agent CLI" : "*some calls did not report cost"),
+    tile("Input from cache", t.cache_reuse == null ? "—" : `${Math.round(100 * t.cache_reuse)}%`, `${t.input_tokens.toLocaleString()} input tokens`),
+    tile("Awaiting your review", String(ledger.awaiting_review.length), insights.usage.review_queue_limit ? `new work pauses at ${insights.usage.review_queue_limit}` : "no review cap"),
+  ].join("");
+  if (!t.calls) {
+    return `<div class="stack"><div class="stat-grid">${tiles}</div>${card("Getting started", `<div class="card-body"><p>No agent calls yet. Usage appears here after the first run or delegation.</p></div>`)}</div>`;
+  }
+  return `<div class="stack"><div class="stat-grid">${tiles}</div>
+    ${card(`Agent calls per day`, `<div class="card-body">${dailyChart(usage.daily)}</div>`, `<span class="micro muted">last ${usage.days} days</span>`)}
+    <div class="two-up">${card("By role", `<div class="card-body">${breakdown(usage.by_role, t.calls)}</div>`)}
+      ${card("By model", `<div class="card-body">${breakdown(usage.by_model, t.calls)}</div>`)}</div>
+    <p class="micro muted">Costs are estimates reported by the agent CLIs. Calls without a reported cost are unknown, not free. Nothing here calls a model.</p></div>`;
+}
+
+function connectionsView() {
+  const data = insights.connections;
+  if (!data) return `<p class="message">${insights.error ? escape(insights.error) : "Checking sign-ins…"}</p>`;
+  const groups = [["agent", "Agents"], ["code host", "Code host"], ["tracker", "Issue trackers"]];
+  return `<div class="stack">${groups.map(([kind, title]) => {
+    const items = data.connections.filter((item) => item.kind === kind);
+    return card(title, `<div class="card-body connection-list">${items.map((item) => `
+      <div class="connection"><span class="state state-${escape(item.status)}" aria-hidden="true">${item.status === "ready" ? "✓" : item.status === "not_set" ? "–" : "!"}</span>
+        <div><div class="connection-name">${escape(item.name)}${item.active ? '<span class="chip">In use</span>' : ""}<span class="micro muted"> · ${statusText[item.status]}</span></div>
+          <p class="micro muted">${escape(item.detail)}</p>${item.fix && item.status !== "ready" ? `<p class="micro connection-fix">${escape(item.fix)}</p>` : ""}</div></div>`).join("")}</div>`,
+      kind === "agent" ? `<button type="button" class="button secondary" data-action="check-connections" ${insights.checking ? "disabled" : ""}>${insights.checking ? "Checking…" : "Check again"}</button>` : "");
+  }).join("")}<p class="micro muted">Harbor uses each CLI's own sign-in and reads tracker settings by name only. It never stores or displays tokens.</p></div>`;
+}
+
+function renderInsights() {
+  setHTML("ticket-head", `<div class="ticket-meta"><span>${escape(state.project)}</span></div><h2 class="ticket-title">Insights</h2>
+    <p class="head-note">Usage across every run in this project, and the sign-ins Harbor can see.</p>`);
+  const problems = (insights.connections?.connections ?? []).filter((item) => item.status === "missing" || item.status === "error").length;
+  setHTML("tabs", Object.entries(insightTabs).map(([key, name]) =>
+    toggle(key, name + (key === "connections" && problems ? ` (${problems})` : ""), insightTab === key, "tab")).join(""));
+  setHTML("view", insightTab === "usage" ? usageView() : connectionsView());
+  const ready = (insights.connections?.connections ?? []).filter((item) => item.status === "ready").length;
+  setHTML("inspector", `<section class="side-card"><h3 class="side-title">Insights</h3>
+    <p class="micro muted">${insights.connections ? `${ready} connections ready${problems ? `, ${problems} need setup` : ""}.` : "Checking connections…"}</p>
+    <div class="side-actions">${actionButton("refresh-insights", "Refresh")}${actionButton("close-insights", "Back to tickets", true)}</div></section>`);
+}
+
+document.addEventListener("mouseover", (event) => showTip(event.target.closest(".bar-hit")));
+document.addEventListener("focusin", (event) => showTip(event.target.closest(".bar-hit")));
+document.addEventListener("mouseout", (event) => { if (event.target.closest(".bar-hit")) showTip(null); });
+
+function showTip(bar) {
+  const chart = $("daily-chart");
+  const tip = chart?.querySelector(".chart-tip");
+  if (!tip) return;
+  if (!bar) { tip.hidden = true; return; }
+  const box = bar.getBoundingClientRect(), frame = chart.getBoundingClientRect();
+  tip.textContent = bar.dataset.tip;
+  tip.hidden = false;
+  tip.style.left = `${Math.min(frame.width - tip.offsetWidth, Math.max(0, box.left - frame.left + box.width / 2 - tip.offsetWidth / 2))}px`;
+}
+
 function render() {
   $("project").textContent = state.project;
   $("project").title = state.path ?? "";
@@ -374,7 +504,13 @@ function render() {
   $("project-settings").hidden = state.demo;
   $("capture").hidden = state.demo;
   $("recall").hidden = state.demo;
+  $("insights").hidden = state.demo;
+  $("insights").setAttribute("aria-pressed", String(page === "insights"));
   renderQueue();
+  if (page === "insights" && !state.demo) {
+    renderInsights();
+    return;
+  }
   const item = state.detail;
   if (!item) {
     setHTML("ticket-head", `<div class="ticket-meta">${escape(state.project)}</div><h2 class="ticket-title">${state.setup_required ? "Set up your workspace" : "What needs to get done?"}</h2><p class="head-note">${state.setup_required
@@ -1366,6 +1502,9 @@ function captureNotes() {
 }
 
 function runAction(action, questionId, source) {
+  if (action === "close-insights") { page = "tickets"; render(); return; }
+  if (action === "refresh-insights") { loadInsights(); return; }
+  if (action === "check-connections") { loadInsights({connectionsOnly: true}); return; }
   if (action === "settings") { projectSettings(); return; }
   if (action === "recall-source") { openRecallSource(state.path, JSON.parse(source)); return; }
   if (action === "create-ticket") { createTicket(state.path); return; }
@@ -1433,6 +1572,11 @@ $("open-project").addEventListener("click", openProject);
 $("project-settings").addEventListener("click", projectSettings);
 $("capture").addEventListener("click", captureNotes);
 $("recall").addEventListener("click", browseRecall);
+$("insights").addEventListener("click", () => {
+  page = "insights";
+  render();
+  loadInsights();
+});
 $("dialog").addEventListener("close", () => { $("dialog-submit").disabled = false; });
 $("new-ticket").addEventListener("click", newTicket);
 $("search").addEventListener("input", renderQueue);
@@ -1458,6 +1602,7 @@ document.addEventListener("click", (event) => {
   if (!button) return;
   const { ticket, relatedTicket, filter: category, tab, action, copy } = button.dataset;
   if (ticket || relatedTicket) {
+    page = "tickets";
     if (relatedTicket) { filter = "all"; $("search").value = ""; }
     selected = ticket || relatedTicket;
     view = "overview";
@@ -1465,7 +1610,11 @@ document.addEventListener("click", (event) => {
     refresh().then(() => { if (relatedTicket) $("detail").focus({preventScroll: true}); });
   }
   if (category) { filter = category; renderQueue(); document.querySelector(`[data-filter="${category}"]`)?.focus(); }
-  if (tab) { view = tab; render(); document.querySelector(`[data-tab="${tab}"]`)?.focus(); }
+  if (tab) {
+    if (page === "insights") insightTab = tab; else view = tab;
+    render();
+    document.querySelector(`[data-tab="${tab}"]`)?.focus();
+  }
   if (action) runAction(action, button.dataset.question, button.dataset.source);
   if (copy) navigator.clipboard.writeText(copy).then(() => notice("Copied to clipboard.")).catch(() => notice(copy));
 });
