@@ -65,6 +65,13 @@ Python fallback: python -m task_harbor
     issue.add_argument("url", help="Full issue URL")
     issue.add_argument("--accept", action="append", required=True,
                        help="Observable acceptance criterion; repeat for multiple criteria")
+    roadmap = sub.add_parser("roadmap", help="Preview roadmap tickets with readiness and duplicates; optionally add IDs or queue")
+    roadmap.add_argument("file", help="Markdown roadmap file")
+    roadmap.add_argument("--write-ids", action="store_true", help="Show a diff, then add harbor-id markers to items")
+    roadmap.add_argument("--queue-ready", action="store_true", help="Queue ready, non-duplicate items and their prerequisites")
+    roadmap.add_argument("--yes", action="store_true", help="Confirm without prompting")
+    lint = sub.add_parser("lint", help="Check unplanned tickets for agent readiness; no model calls")
+    lint.add_argument("--strict", action="store_true", help="Exit 1 unless every unplanned ticket is ready")
     project = sub.add_parser("project-issues", help="List repository issues from a GitHub Projects board")
     project.add_argument("url", help="GitHub Projects board URL")
     project.add_argument("--query", help="GitHub Projects filter, such as 'status:Ready'")
@@ -300,6 +307,12 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "import-issue":
             from .tracker_issues import import_issue
             return import_issue(repo, args.url, args.accept)
+        if args.command == "roadmap":
+            from .roadmap_cli import roadmap_command
+            return roadmap_command(repo, args)
+        if args.command == "lint":
+            from .roadmap_cli import lint_command
+            return lint_command(repo, args)
         if args.command == "project-issues":
             from .github_issues import project_issues
             return project_issues(repo, args)

@@ -35,7 +35,10 @@ from .orchestrator import Orchestrator
 from .preflight import project_recipe
 from .recall import archive_lesson, read_recall_source, remember, search_recall
 from .revisions import revision_available
-from .roadmap import parse_roadmap, source_fingerprint, stable_roadmap_id
+from .roadmap import parse_roadmap, source_fingerprint
+from .roadmap_intake import (build_roadmap_tasks, link_written_ids, locate_roadmap, plan_write_back, preview_rows,
+                             queue_roadmap_tasks, repo_terms, roadmap_match as _roadmap_match,
+                             roadmap_references as _roadmap_references, summary_line, write_roadmap_file)
 from .reporting import load_feedback, run_report
 from .state import atomic_write_json, load_state, save_state
 from .tracker_issues import fetch_tracker_issue, queue_issue, reviewed_issue_task
@@ -125,25 +128,6 @@ def _ticket_revision(task):
 
 def _editable_ticket(task):
     return task.status == TaskStatus.UNPLANNED and task.plan_path in (None, "—", "-")
-
-
-def _roadmap_match(sources, candidate):
-    return sources.get(f"roadmap:{candidate.id}") or (
-        sources.get(f"roadmap:{candidate.legacy_id}") if candidate.legacy_id else None
-    )
-
-
-def _roadmap_references(candidate, candidates, sources):
-    references = []
-    for name in candidate.requires:
-        identity = stable_roadmap_id(name)
-        related = candidates.get(identity)
-        queued = _roadmap_match(sources, related) if related else sources.get(f"roadmap:{identity}")
-        references.append({
-            "name": name, "title": queued.title if queued else related.title if related else name,
-            "candidate": identity if related else None, "queued_task": queued.task_id if queued else None,
-        })
-    return references
 
 
 def _roadmap_source(candidate, filename, references, task=None):
@@ -358,69 +342,61 @@ class Workspace:
                 rows.append(_roadmap_row(candidate, filename, references, task, titles=titles, editable=bool(
                     task and _editable_ticket(task) and task.task_id not in latest
                 )))
+            extra, orphans, counts = preview_rows(filename, tickets, existing, repo_terms(repo))
+            for row in rows:
+                row.update(extra[row["id"]])
+            located = locate_roadmap(repo, filename, data["markdown"]) if tickets else None
+            needs_ids = sum(ticket.legacy_id is None for ticket in tickets)
             preview = secrets.token_urlsafe(24)
             if tickets:
                 if len(self.roadmaps) >= 8:
                     del self.roadmaps[next(iter(self.roadmaps))]
-                self.roadmaps[preview] = (filename, candidates)
-            return {"preview": preview, "tickets": rows}
+                self.roadmaps[preview] = (filename, candidates, data["markdown"], located)
+            return {"preview": preview, "tickets": rows, "orphans": orphans, "counts": counts, "summary": summary_line(counts),
+                    "write_ids": {"path": located.relative_to(repo).as_posix() if located else None, "missing": needs_ids}}
 
         preview = data.get("preview")
         saved_preview = self.roadmaps.get(preview) if isinstance(preview, str) else None
         if saved_preview is None:
             raise ValueError("This preview expired. Choose the roadmap file again.")
-        filename, candidates = saved_preview
+        filename, candidates, markdown, located = saved_preview
+        if data["action"] in {"preview-roadmap-ids", "write-roadmap-ids"}:
+            return self._roadmap_ids(data, repo, runs, path, filename, markdown, located, preview)
         if data["action"] == "update-roadmap-ticket":
             identity = data.get("id")
             if not isinstance(identity, str) or identity not in candidates:
                 raise ValueError("Choose a ticket from the roadmap preview.")
             return self._update_roadmap_ticket(data, repo, cfg, runs, path, filename, candidates, candidates[identity])
-        edits = data.get("tickets")
-        if not isinstance(edits, list) or not 0 < len(edits) <= len(candidates):
-            raise ValueError("Select at least one ticket from the preview.")
-        tasks = {}
-        for edit in edits:
-            identity = edit.get("id") if isinstance(edit, dict) else None
-            if not isinstance(identity, str) or identity not in candidates or identity in tasks:
-                raise ValueError("Select distinct tickets from the preview.")
-            criteria = _lines(edit.get("criteria"), "acceptance criteria", required=True)
-            task = new_task(f"ROADMAP-{identity[:16]}", edit.get("title"), criteria)
-            description = edit.get("description", "")
-            if not isinstance(description, str):
-                raise ValueError("Enter ticket details as text.")
-            task.source_id = f"roadmap:{identity}"
-            candidate = candidates[identity]
-            task.source_label = candidate.source_values(filename)["source_label"]
-            task.roadmap_baseline = candidate.fingerprints(filename)
-            task.description = description.strip() or None
-            tasks[identity] = task
-        with backlog_lock(repo):
-            existing = existing_tasks(path)
-            sources = {task.source_id: task for task in existing.values() if task.source_id}
-            for identity, task in tasks.items():
-                candidate = candidates[identity]
-                if _roadmap_match(sources, candidate):
-                    continue
-                for ref in _roadmap_references(candidate, candidates, sources):
-                    prerequisite = ref["queued_task"]
-                    if prerequisite is None and ref["candidate"] in tasks:
-                        prerequisite = tasks[ref["candidate"]].task_id
-                    if prerequisite is None:
-                        raise ValueError(f"Include or import {ref['title']} before adding {candidate.title}.")
-                    if prerequisite not in task.dependencies:
-                        task.dependencies.append(prerequisite)
-                if task.dependencies:
-                    task.roadmap_baseline["dependencies"] = source_fingerprint(task.dependencies)
-            results = append_tasks_locked(path, list(tasks.values()), existing, source_aliases={
-                f"roadmap:{identity}": f"roadmap:{candidates[identity].legacy_id}"
-                for identity in tasks if candidates[identity].legacy_id
-            })
+        tasks = build_roadmap_tasks(filename, candidates, data.get("tickets"))
+        results = queue_roadmap_tasks(repo, path, candidates, tasks)
         created = [task_id for task_id, added in results if added]
         skipped = len(results) - len(created)
         message = f"Added {len(created)} {'ticket' if len(created) == 1 else 'tickets'}."
         if skipped:
             message += f" {skipped} already queued."
         return {"task": created[0] if created else results[0][0], "message": message}
+
+    def _roadmap_ids(self, data, repo, runs, path, filename, markdown, located, preview):
+        if located is None:
+            raise ValueError(f"Harbor could not find {filename} in this repository with the same content. "
+                             "Add Harbor IDs by hand, or run task-harbor roadmap PATH --write-ids.")
+        plan = plan_write_back(filename, markdown)
+        if not plan.assigned:
+            raise ValueError("Every item that can carry an ID already has one.")
+        relative = located.relative_to(repo).as_posix()
+        if data["action"] == "preview-roadmap-ids":
+            return {"diff": plan.diff(markdown, relative), "count": len(plan.assigned), "skipped": len(plan.skipped),
+                    "path": relative}
+        write_roadmap_file(located, markdown, plan.markdown)
+        self.roadmaps.pop(preview, None)
+        latest = self._latest_runs(runs)
+        linked = link_written_ids(repo, path, plan.assigned,
+                                  lambda task: _editable_ticket(task) and task.task_id not in latest)
+        count = len(plan.assigned)
+        message = f"Added {count} Harbor {'ID' if count == 1 else 'IDs'} to {relative}."
+        if linked:
+            message += f" Linked {len(linked)} queued {'ticket' if len(linked) == 1 else 'tickets'}."
+        return {"message": message, "markdown": plan.markdown, "filename": filename}
 
     def _update_roadmap_ticket(self, data, repo, cfg, runs, path, filename, candidates, candidate):
         decisions = data.get("decisions")
@@ -603,7 +579,7 @@ class Workspace:
             if isinstance(saved, dict) and all(isinstance(saved.get(key), str) for key in ("url", "query")):
                 return {"url": saved["url"], "query": saved["query"]}
             return {}
-        if name in {"preview-roadmap", "queue-roadmap", "update-roadmap-ticket"}:
+        if name in {"preview-roadmap", "queue-roadmap", "update-roadmap-ticket", "preview-roadmap-ids", "write-roadmap-ids"}:
             return self._roadmap_action(data, repo, cfg, runs)
         if name == "edit-ticket":
             return self._edit_ticket(data, repo, cfg, runs)

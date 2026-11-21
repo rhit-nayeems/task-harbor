@@ -242,7 +242,40 @@ with deliverable and acceptance columns. Open any candidate to edit its title,
 details, or acceptance criteria. Select the tickets you want to add to the project
 queue. Use **Edit ticket** on a queued item to refine it before work starts. Its
 original roadmap location stays visible. Reimporting the same item lets you open
-the existing ticket with your edits intact.
+the existing ticket with your edits intact. New roadmap tickets get readable IDs
+such as `RM-001`.
+
+The preview opens with one line of counts, such as
+"12 found · 7 ready · 3 need detail · 1 human-only · 1 possible duplicate".
+Each candidate shows a readiness label and a size (S, M or L) from offline
+checks that make no model calls:
+
+- **Ready:** fits one pull request, has testable acceptance criteria, and needs no outside setup.
+- **Needs detail:** shows the one question to answer first, such as "How will we know it's done?"
+- **Human-only:** mentions credentials, approvals, production data, or similar work an agent cannot finish.
+
+Possible duplicates of existing tickets start unselected, with a link to the
+match. Tickets imported from the same file whose items have since been removed
+appear under **No longer in this roadmap**. Harbor never deletes them.
+
+When the roadmap is a file in the project, **Add IDs to docs/roadmap.md** shows a
+diff and then adds a `harbor-id` comment to each item that lacks one. Queued
+tickets that have not started are linked to their new IDs, so later renames and
+moves keep matching. Table rows keep title-based matching.
+
+The same flow works from the command line, and `lint` checks tickets that are
+already in the backlog:
+
+```sh
+task-harbor roadmap docs/roadmap.md
+task-harbor roadmap docs/roadmap.md --write-ids --queue-ready
+task-harbor lint
+```
+
+`--queue-ready` queues ready items that are not possible duplicates, plus any
+prerequisites with acceptance criteria. Both options show what will change and
+ask first; pass `--yes` in scripts. `lint --strict` exits with status 1 unless
+every unplanned ticket is ready.
 
 Use **Prerequisites** when creating or editing a ticket to select work that
 must finish first. The **Waiting** filter shows tickets with unfinished

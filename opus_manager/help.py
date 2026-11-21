@@ -8,6 +8,9 @@ For a new backlog, setup asks for your first task and acceptance criteria.
 Use task-harbor add-task to add another task. Dashboard Set up has the same fields.
 Use task-harbor import-issue URL --accept "Expected behavior" to queue a tracker
 item. Use task-harbor project-issues BOARD_URL to find issues on a GitHub board.
+Use task-harbor roadmap FILE to preview roadmap tickets with readiness and
+duplicates; add --write-ids or --queue-ready to act. task-harbor lint checks
+queued tickets for agent readiness without model calls.
 Choose Delegate in the dashboard to review and run a single queued task. In
 the terminal, use task-harbor delegate --task TASK_ID --preview.
 Use preflight --profile python or preflight --profile typescript to preview a

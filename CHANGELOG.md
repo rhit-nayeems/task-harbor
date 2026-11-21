@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Check ticket readiness offline: fits one pull request, testable criteria, location, approach, and outside setup. Roadmap previews show Ready, Needs detail, or Human-only with one question and a size. Add `task-harbor lint`.
+- Flag possible duplicates of existing tickets in roadmap previews and leave them unselected. List tickets whose roadmap items were removed without deleting them.
+- Add Harbor IDs to roadmap items after a diff preview, from the desktop or with `task-harbor roadmap FILE --write-ids`, and link queued tickets to the new IDs so renames keep matching.
+- Give new roadmap tickets readable `RM-001` IDs. Add `task-harbor roadmap FILE --queue-ready` to queue ready items from the command line.
 - Turn off Claude Code auto memory and Codex memories for agents Harbor launches, so notes from one role cannot reach independent QA or clean restarts and every lasting lesson goes through approval. Checked-in `CLAUDE.md` and `AGENTS.md` still load. Set `agent_cli_memory` to `true` to opt back in.
 
 ## 0.9.1

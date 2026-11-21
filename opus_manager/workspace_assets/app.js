@@ -27,7 +27,9 @@ function escape(value) {
 }
 
 function ticketReference(item) {
-  return item.source_id?.startsWith("roadmap:") ? "Roadmap" : item.source_id || item.id;
+  // Roadmap tickets created before readable RM-### IDs carry a hash-based ID; label those "Roadmap".
+  if (item.source_id?.startsWith("roadmap:")) return item.id?.startsWith("ROADMAP-") ? "Roadmap" : item.id;
+  return item.source_id || item.id;
 }
 
 function safeUrl(value) {
@@ -833,17 +835,57 @@ function queuedRoadmapRow(ticket) {
   </li>`;
 }
 
-function reviewRoadmap(project, filename, {preview, tickets}) {
+const readinessLabels = {ready: "Ready", needs_detail: "Needs detail", human_only: "Human-only"};
+
+function readinessChips(readiness) {
+  if (!readiness) return "";
+  return `<span class="chips"><span class="chip chip-${escape(readiness.status)}">${readinessLabels[readiness.status] ?? ""}</span>
+    <span class="chip" title="Estimated size">${escape(readiness.size)}</span></span>`;
+}
+
+function roadmapExtras(project, filename, {orphans = [], write_ids: writeIds}) {
+  const orphanRows = orphans.map((row) => `<li class="roadmap-row roadmap-queued"><div class="roadmap-match">
+      <div><strong>${escape(row.title)}</strong><p class="micro muted">${escape(row.task_id)} · ${row.started ? "Work started" : "Not started"} · Kept in the queue</p></div>
+      <button type="button" class="button secondary" data-roadmap-open="${escape(row.task_id)}">Open ticket</button></div></li>`).join("");
+  const ids = !writeIds?.missing ? "" : writeIds.path
+    ? `<div class="roadmap-heading"><p class="micro muted">Add Harbor IDs so tickets stay matched when items are renamed or moved.</p>
+        <button type="button" class="button secondary" id="roadmap-write-ids">Add IDs to ${escape(writeIds.path)}</button></div>`
+    : `<p class="micro muted">To keep tickets matched when items move, run <code>task-harbor roadmap PATH --write-ids</code> or add <code>&lt;!-- harbor-id: … --&gt;</code> by hand.</p>`;
+  return `${orphans.length ? `<h3 class="micro roadmap-group">No longer in this roadmap · ${orphans.length}</h3>
+    <ul class="roadmap-list">${orphanRows}</ul>` : ""}${ids}`;
+}
+
+async function writeRoadmapIds(project, filename, preview) {
+  const plan = await api("/api/action", {action: "preview-roadmap-ids", project, preview});
+  showDialog(`Add Harbor IDs to ${plan.path}`, `
+    <p class="muted">Harbor will add ${plan.count} ${plan.count === 1 ? "ID" : "IDs"} to the end of these lines. Nothing else in the file changes.</p>
+    ${plan.skipped ? `<p class="micro muted">${plan.skipped} table ${plan.skipped === 1 ? "row keeps" : "rows keep"} title-based matching.</p>` : ""}
+    <pre class="diff">${escape(plan.diff)}</pre>`, `Add ${plan.count} ${plan.count === 1 ? "ID" : "IDs"}`, async () => {
+      const result = await api("/api/action", {action: "write-roadmap-ids", project, preview});
+      notice(result.message);
+      await refresh();
+      reviewRoadmap(project, filename, await api("/api/action", {action: "preview-roadmap", project, filename, markdown: result.markdown}));
+    });
+}
+
+function reviewRoadmap(project, filename, result) {
+  const {preview, tickets} = result;
   const rows = tickets.map((ticket, i) => {
     const source = `${ticket.section ? `${ticket.section} · ` : ""}Line ${ticket.line}`;
     if (ticket.queued_task) {
       return queuedRoadmapRow(ticket);
     }
     const references = ticket.references.map((ref) => escape(ref.title)).join(", ");
+    const readiness = ticket.readiness;
+    const duplicate = ticket.possible_duplicate;
+    const picked = ticket.criteria.length && !duplicate && readiness?.status !== "human_only";
     return `<li class="roadmap-row" data-roadmap-item="${escape(ticket.id)}">
-      <label class="roadmap-check"><input type="checkbox" name="pick-${i}" aria-label="Select ${escape(ticket.title)}" ${ticket.criteria.length ? "checked" : ""}></label>
-      <details><summary><div><strong data-roadmap-title>${escape(ticket.title)}</strong><p class="micro muted">${escape(source)}</p>
-        ${references ? `<p class="micro muted">Requires ${references}</p>` : ""}</div>
+      <label class="roadmap-check"><input type="checkbox" name="pick-${i}" aria-label="Select ${escape(ticket.title)}" ${picked ? "checked" : ""}></label>
+      <details><summary><div><strong data-roadmap-title>${escape(ticket.title)}</strong>${readinessChips(readiness)}<p class="micro muted">${escape(source)}</p>
+        ${references ? `<p class="micro muted">Requires ${references}</p>` : ""}
+        ${readiness?.question && readiness.status !== "ready" ? `<p class="micro roadmap-question">${escape(readiness.question)}</p>` : ""}
+        ${duplicate ? `<p class="micro roadmap-question">Possible duplicate of ${escape(duplicate.task_id)}: ${escape(duplicate.title)}
+          <button type="button" class="link-button" data-roadmap-open="${escape(duplicate.task_id)}">Open</button></p>` : ""}</div>
         <span class="micro roadmap-edit" data-roadmap-status>${ticket.criteria.length ? "Edit" : "Add criteria"}</span></summary>
         <div class="roadmap-fields">
           <label>Title<input name="title-${i}" value="${escape(ticket.title)}" autocomplete="off"></label>
@@ -864,8 +906,10 @@ function reviewRoadmap(project, filename, {preview, tickets}) {
   };
   showDialog("Review roadmap tickets", `
     <div class="roadmap-heading"><strong>${escape(filename)}</strong><button class="button secondary" id="roadmap-change" type="button">Change file</button></div>
+    ${result.summary ? `<p class="roadmap-counts"><strong>${escape(result.summary)}</strong></p>` : ""}
     <p class="muted" id="roadmap-summary">${summary()}</p>
     <ul class="roadmap-list">${rows}</ul>
+    ${roadmapExtras(project, filename, result)}
     <div class="roadmap-heading" ${available ? "" : "hidden"}><p class="micro muted" id="roadmap-selection" tabindex="-1" aria-live="polite"></p>
       <button class="button secondary" type="button" id="roadmap-include" hidden>Include prerequisites</button></div>`,
     "Add tickets", (form) => perform({action: "queue-roadmap", project, preview, tickets: tickets.flatMap((ticket, i) =>
@@ -973,6 +1017,26 @@ function reviewRoadmap(project, filename, {preview, tickets}) {
     $("search").value = "";
     dialog.close();
     refresh();
+  });
+  list.addEventListener("click", (event) => {
+    const button = event.target.closest("[data-roadmap-open]");
+    if (!button || items.contains(button)) return;
+    selected = button.dataset.roadmapOpen;
+    view = "overview";
+    filter = "all";
+    $("search").value = "";
+    dialog.close();
+    refresh();
+  });
+  $("roadmap-write-ids")?.addEventListener("click", async (event) => {
+    event.target.disabled = true;
+    try {
+      await writeRoadmapIds(project, filename, preview);
+    } catch (error) {
+      $("dialog-error").textContent = error.message;
+      $("dialog-error").hidden = false;
+      event.target.disabled = false;
+    }
   });
   $("roadmap-change").addEventListener("click", () => {
     importRoadmap(project);

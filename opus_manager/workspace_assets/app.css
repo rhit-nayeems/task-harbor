@@ -205,6 +205,16 @@ dialog footer { border-top: 1px solid var(--border); justify-content: flex-end; 
 .roadmap-change dl > div { min-width: 0; background: #111d27; padding: 7px; border-radius: 4px; }
 .roadmap-change dt { font-size: 11px; color: var(--muted); }
 .roadmap-change dd { font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; margin: 4px 0 0; }
+.chips { display: inline-flex; gap: 4px; margin-left: 7px; vertical-align: 1px; }
+.chip { font: 600 10px var(--mono); padding: 1px 6px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted); }
+.chip-ready { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+.chip-needs_detail { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, transparent); }
+.chip-human_only { color: var(--muted); border-style: dashed; }
+.roadmap-question { margin: 4px 0 0; color: var(--warn); }
+.roadmap-counts { margin: 0; font-size: 13px; }
+.roadmap-group { margin: 14px 0 6px; color: var(--muted); font-weight: 650; }
+.link-button { background: none; border: 0; padding: 0 0 0 4px; color: var(--accent); font: inherit; cursor: pointer; text-decoration: underline; }
+.diff { max-height: 320px; overflow: auto; margin: 0; padding: 10px; background: #0a131c; border: 1px solid var(--border); border-radius: 6px; font: 11px/1.5 var(--mono); white-space: pre; }
 .roadmap-fields { display: grid; gap: 10px; padding: 2px 12px 12px; }
 #dialog-body .roadmap-fields textarea { min-height: 58px; }
 .onboarding-actions { display: flex; gap: 9px; flex-wrap: wrap; }
