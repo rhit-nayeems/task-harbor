@@ -1,0 +1,29 @@
+name: Desktop builds
+
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: python -m pip install ".[desktop,dev]" "pyinstaller>=6,<7"
+      - run: python -m pytest tests/test_desktop.py
+      - run: python scripts/build_desktop.py
+      - name: Archive bundle
+        run: tar -C dist/desktop -cf task-harbor-desktop.tar .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: task-harbor-${{ matrix.os }}
+          path: task-harbor-desktop.tar
+          if-no-files-found: error

@@ -82,7 +82,7 @@ class CodexClient:
     def run(self, prompt: str, *, cwd: Path, role: str, max_turns: int,
             resume_session: str | None = None, env: dict[str, str] | None = None,
             budget_usd: float | None = None) -> AgentResult:
-        if role not in {"analysis", "read_only", "implementer"}:
+        if role not in {"analysis", "read_only", "implementer", "draft"}:
             raise ValueError(f"Unknown agent role: {role}")
         if budget_usd is not None:
             raise AgentError("Codex does not support dollar caps; use call limits and agent_timeout_seconds")
@@ -101,6 +101,8 @@ class CodexClient:
                 "-c", 'model_provider="openai"',
                 "-c", f"sandbox_mode={json.dumps(sandbox)}",
                 "-c", "sandbox_workspace_write.network_access=false"]
+        if role == "draft":
+            cmd.append("--ephemeral")
         if resume_session:
             cmd.append(resume_session)
         cmd.append("-")

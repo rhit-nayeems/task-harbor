@@ -5,7 +5,7 @@ import json
 import sys
 from pathlib import Path
 
-from .backlog import parse_backlog, write_template
+from .backlog import backlog_lock, parse_backlog, write_template
 from .config import Config
 from .gitops import ensure_repo, git
 from .orchestrator import ManagerError, Orchestrator, validate_tasks
@@ -54,13 +54,35 @@ Python fallback: python -m task_harbor
     setup.add_argument("--provider", choices=["claude", "codex"])
     setup.add_argument("--model", help="Model identifier available in your provider account")
     setup.add_argument("--check", action="append", help="Verification command; repeat for multiple checks")
+    setup.add_argument("--profile", choices=["python", "typescript"], help="Use a project verification recipe")
+    setup.add_argument("--setup-command", action="append", help="Setup command to run before verification; repeat as needed")
     setup.add_argument("--max-agent-calls", type=int, help="Run-wide call limit (20 for a new configuration)")
     for command in (setup, sub.add_parser("add-task", help="Create a task with observable acceptance criteria; no model calls")):
         command.add_argument("--task-id", help="Unique task ID, such as BUG-001")
         command.add_argument("--title", help="One small change to implement")
         command.add_argument("--accept", action="append", help="Observable acceptance criterion; repeat for multiple criteria")
+    issue = sub.add_parser("import-issue", help="Add an issue, work item, story, or task to the local backlog")
+    issue.add_argument("url", help="Full issue URL")
+    issue.add_argument("--accept", action="append", required=True,
+                       help="Observable acceptance criterion; repeat for multiple criteria")
+    project = sub.add_parser("project-issues", help="List repository issues from a GitHub Projects board")
+    project.add_argument("url", help="GitHub Projects board URL")
+    project.add_argument("--query", help="GitHub Projects filter, such as 'status:Ready'")
+    project.add_argument("--limit", type=int, default=30, help="Maximum project items to scan (default: 30)")
+    project.add_argument("--json", action="store_true", help="Print machine-readable issue links and titles")
+    delegation = sub.add_parser("delegate", help="Run one queued task with required verification")
+    delegation.add_argument("--task", required=True, help="Queued task ID from the project's backlog")
+    delegation.add_argument("--preview", action="store_true", help="Show the task brief without starting work")
+    delegation.add_argument("--draft-pr", metavar="BASE", help="Authorize a GitHub draft PR to this base branch after verification")
+    delegation.add_argument("--remote", default="origin", help="Git push remote used for draft publication")
+    delegation.add_argument("--confirmation", help=argparse.SUPPRESS)
     tui = sub.add_parser("tui", help="Open the live terminal dashboard")
     tui.add_argument("--run-id", help="Select a saved run")
+    workspace = sub.add_parser("workspace", help="Open the graphical desktop workspace")
+    workspace.add_argument("--browser", action="store_true", help="Use your browser instead of a native window")
+    workspace.add_argument("--no-open", action="store_true", help="Print the local browser URL without opening it")
+    workspace.add_argument("--port", type=int, default=0, help="Loopback port for browser preview")
+    workspace.add_argument("--demo", action="store_true", help="Explore the workspace with sample data")
 
     sub.add_parser("init", help="Create .manager/config.json and a BACKLOG.md template if absent")
     sub.add_parser("doctor", help="Validate Git, backlog, configuration, and agent CLI connectivity")
@@ -82,6 +104,18 @@ Python fallback: python -m task_harbor
 
     cleanup = sub.add_parser("cleanup", help="Remove linked worktrees for a finished/abandoned run; branches are retained")
     cleanup.add_argument("--run-id", required=True)
+    for name, description in (
+        ("takeover", "Claim a stopped task and show its worktree and handoff packet"),
+        ("handback", "Checkpoint edits and return a task to Harbor for resume"),
+    ):
+        command = sub.add_parser(name, help=description)
+        command.add_argument("--run-id", required=True)
+        command.add_argument("--task", required=True)
+    switch = sub.add_parser("switch-agent", help="Transfer a paused delegated task to a fresh session on another provider")
+    switch.add_argument("--run-id", required=True)
+    switch.add_argument("--provider", choices=["claude", "codex"], required=True)
+    switch.add_argument("--model", required=True)
+    switch.add_argument("--effort", default="medium")
     for name in ("stop", "report", "retry"):
         command = sub.add_parser(name, help={"stop": "Stop at the next agent boundary", "report": "Offline JSON or HTML run report", "retry": "Explicitly retry a blocked task"}[name])
         command.add_argument("--run-id", required=True)
@@ -90,7 +124,9 @@ Python fallback: python -m task_harbor
         if name == "retry":
             command.add_argument("--task", required=True)
     preflight = sub.add_parser("preflight", help="Suggest checks, or execute the approved recipe in a disposable worktree")
-    preflight.add_argument("--run-checks", action="store_true", help="Execute configured shell commands; no model calls")
+    preflight_mode = preflight.add_mutually_exclusive_group()
+    preflight_mode.add_argument("--run-checks", action="store_true", help="Execute configured shell commands; no model calls")
+    preflight_mode.add_argument("--profile", choices=["python", "typescript"], help="Preview a verification recipe without running it")
     contract = sub.add_parser("contract", help="Import an operator-owned task agreement for future runs")
     contract.add_argument("--task", required=True)
     contract.add_argument("--file", type=Path, required=True)
@@ -101,10 +137,20 @@ Python fallback: python -m task_harbor
     answer.add_argument("--task", required=True)
     answer.add_argument("--question", required=True)
     answer.add_argument("--text", required=True)
+    answer.add_argument("--expected-question", help=argparse.SUPPRESS)
     review = sub.add_parser("review", help="Show acceptance evidence, review flags, and full task diffs without model calls")
     review.add_argument("--run-id", required=True)
     review.add_argument("--task")
     review.add_argument("--html", type=Path)
+    draft = sub.add_parser("draft-pr", help="Export a completed task as a local Markdown pull request draft")
+    draft.add_argument("--run-id", required=True)
+    draft.add_argument("--task", required=True)
+    draft.add_argument("--output", type=Path, help="Write Markdown to this path instead of stdout")
+    publish = sub.add_parser("publish-pr", help="Verify and push a completed task, then open a GitHub draft PR")
+    publish.add_argument("--run-id", required=True)
+    publish.add_argument("--task", required=True)
+    publish.add_argument("--base", required=True, help="Target GitHub branch at the saved run's starting commit")
+    publish.add_argument("--remote", default="origin", help="Configured GitHub push remote (default: origin)")
     feedback = sub.add_parser("feedback", help="Record human review outcome and active review minutes")
     feedback.add_argument("--run-id", required=True)
     feedback.add_argument("--task", required=True)
@@ -113,6 +159,12 @@ Python fallback: python -m task_harbor
     feedback.add_argument("--supervision-minutes", type=float, help="Active time preparing/guiding this task, excluding review and repair")
     feedback.add_argument("--repair-minutes", type=float, help="Active time fixing this task, excluding review and supervision")
     feedback.add_argument("--note", default="")
+    feedback.add_argument("--expected-checkpoint", help=argparse.SUPPRESS)
+    revise = sub.add_parser("revise", help="Prepare a local revision from the current request for changes")
+    revise.add_argument("--run-id", required=True)
+    revise.add_argument("--task", required=True)
+    revise.add_argument("--checkpoint", required=True)
+    revise.add_argument("--review-time", required=True)
     compare = sub.add_parser("compare", help="Prepare or run an opt-in direct-agent versus Task Harbor comparison")
     compare.add_argument("--manifest", type=Path, required=True)
     compare.add_argument("--output", type=Path, required=True)
@@ -211,7 +263,8 @@ def cmd_cleanup(repo: Path, cfg: Config, run_id: str) -> int:
     manager = Orchestrator.resume(repo, cfg, run_id)
     manager._acquire_run_lock()
     try:
-        state = load_state(state_file)
+        state = manager.state = load_state(state_file)
+        manager._require_agent_ownership()
         from .gitops import worktree_remove
         root = manager.paths.worktrees_root.resolve()
         candidates = [Path(t.worktree_path) for t in state.tasks.values() if t.worktree_path]
@@ -244,6 +297,15 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "add-task":
             from .onboarding import add_task
             return add_task(repo, args)
+        if args.command == "import-issue":
+            from .tracker_issues import import_issue
+            return import_issue(repo, args.url, args.accept)
+        if args.command == "project-issues":
+            from .github_issues import project_issues
+            return project_issues(repo, args)
+        if args.command == "delegate":
+            from .delegation import delegate
+            return delegate(repo, args)
         if args.command in {"compare-feedback", "compare-report"}:
             from .pilot_reporting import run_command
             return run_command(args)
@@ -261,6 +323,10 @@ def main(argv: list[str] | None = None) -> int:
                 raise ManagerError('Install the dashboard first: python -m pip install ".[ui]" (from the Task Harbor checkout)') from exc
             HarborApp(repo, args.run_id).run()
             return 0
+        if args.command == "workspace":
+            from .desktop import open_workspace
+            return open_workspace(None if args.demo else repo, browser=args.browser or args.no_open,
+                                  auto_open=not args.no_open, port=args.port)
         if args.command == "compare":
             from .comparison import compare
             result = compare(args.manifest.resolve(), args.output.resolve(), live=args.live, repetitions=args.repetitions)
@@ -269,8 +335,28 @@ def main(argv: list[str] | None = None) -> int:
         if args.command in {"check", "runs"}:
             from .offline import run_offline
             return run_offline(args, repo)
+        if args.command == "draft-pr":
+            from .offline import read_config
+            from .reporting import draft_pr_body
+            from .state import atomic_write_text
+            run_dir = repo / read_config(repo).manager_dir / "runs" / args.run_id
+            body = draft_pr_body(run_report(run_dir), args.task)
+            if args.output:
+                atomic_write_text(args.output, body)
+                print(f"Draft PR body: {args.output.resolve()}")
+            else:
+                print(body, end="")
+            return 0
+        if args.command == "publish-pr":
+            from .publishing import publish_pr
+            return publish_pr(repo, args)
+        if args.command == "preflight" and args.profile:
+            from dataclasses import asdict
+            from .preflight import project_recipe
+            print(json.dumps(asdict(project_recipe(repo, args.profile)), indent=2))
+            return 0
         cfg = load_config(repo)
-        if args.command in {"preflight", "contract", "questions", "answer", "review", "feedback"}:
+        if args.command in {"preflight", "contract", "questions", "answer", "review", "feedback", "takeover", "handback", "switch-agent", "revise"}:
             from .operator_commands import run_operator_command
             return run_operator_command(args, repo, cfg)
         if args.command in {"report", "stop", "retry"}:
@@ -293,6 +379,7 @@ def main(argv: list[str] | None = None) -> int:
             manager._acquire_run_lock()
             try:
                 manager.state = load_state(run_dir / "state.json")
+                manager._require_agent_ownership()
                 task = manager.state.tasks.get(args.task)
                 if task is None or not task.blocked:
                     raise ManagerError("retry requires an existing blocked task")
@@ -322,7 +409,8 @@ def main(argv: list[str] | None = None) -> int:
             backlog = args.backlog
             if backlog is not None and not backlog.is_absolute():
                 backlog = repo / backlog
-            manager = Orchestrator.start(repo, cfg, backlog)
+            with backlog_lock(repo, "dispatch.lock"):
+                manager = Orchestrator.start(repo, cfg, backlog)
             print(f"Run ID: {manager.state.run_id}")
             print(f"Integration branch: {manager.state.integration_branch}")
             manager.run()
@@ -332,7 +420,12 @@ def main(argv: list[str] | None = None) -> int:
             manager = Orchestrator.resume(repo, cfg, args.run_id)
             manager.run()
             print(f"Stopped: {manager.state.stop_reason}")
-            return 0 if not manager.state.paused else 2
+            if manager.state.draft_pr_url:
+                print(f"Draft PR: {manager.state.draft_pr_url}")
+            if manager.state.draft_pr_error:
+                print(f"Draft PR: {manager.state.draft_pr_error}")
+            task = manager.state.tasks.get(manager.state.delegated_task)
+            return 0 if not manager.state.paused and (task is None or task.status == TaskStatus.COMPLETE) else 2
         if args.command == "status":
             return cmd_status(repo, cfg, args.run_id)
         if args.command == "cleanup":

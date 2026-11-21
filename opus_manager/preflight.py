@@ -4,12 +4,71 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import tomllib
 import uuid
 import hashlib
+from dataclasses import dataclass
 from pathlib import Path
 
 from .gitops import detached_worktree_add, worktree_remove, changed_paths, git
 from .verification import run_checks
+
+
+@dataclass
+class VerificationRecipe:
+    setup_commands: list[str]
+    verification_commands: list[str]
+    required_executables: list[str]
+
+
+def project_recipe(repo: Path, profile: str) -> VerificationRecipe:
+    if profile == "python":
+        project = repo / "pyproject.toml"
+        settings = tomllib.loads(project.read_text(encoding="utf-8")) if project.is_file() else {}
+        tools = settings.get("tool", {})
+        uses_pytest = ((isinstance(tools, dict) and "pytest" in tools)
+                       or any((repo / name).is_file() for name in ("pytest.ini", ".pytest.ini")))
+        requirements = [name for name in ("requirements.txt", "requirements-dev.txt") if (repo / name).is_file()]
+        setup = []
+        python = "python"
+        if requirements:
+            env_path = Path(".manager/check-env")
+            executable = env_path / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+            python = f'"{executable}"'
+            setup = [f'python -m venv "{env_path}"', f"{python} -m pip install " + " ".join(f"-r {name}" for name in requirements)]
+        if uses_pytest:
+            check = f"{python} -B -m pytest -p no:cacheprovider"
+        else:
+            start = "tests" if (repo / "tests").is_dir() else "."
+            check = (f'{python} -B -c "import sys, unittest; suite = unittest.defaultTestLoader.discover(\'{start}\'); '
+                     "sys.exit(not unittest.TextTestRunner().run(suite).wasSuccessful() "
+                     'if suite.countTestCases() else \'No unittest tests discovered\')"')
+        return VerificationRecipe(setup, [check], ["python"])
+
+    if profile == "typescript":
+        package = repo / "package.json"
+        if not package.is_file():
+            raise ValueError("The TypeScript profile requires a package.json at the repository root.")
+        manifest = json.loads(package.read_text(encoding="utf-8"))
+        if not isinstance(manifest, dict):
+            raise ValueError("package.json must contain an object.")
+        manager = manifest.get("packageManager", "npm")
+        if not isinstance(manager, str) or manager.split("@", 1)[0] != "npm":
+            raise ValueError("The TypeScript profile supports npm. Supply setup and check commands for other package managers.")
+        if not any((repo / name).is_file() for name in ("package-lock.json", "npm-shrinkwrap.json")):
+            raise ValueError("The TypeScript profile needs a committed npm lockfile for npm ci.")
+        scripts = manifest.get("scripts", {})
+        if not isinstance(scripts, dict):
+            raise ValueError("The package.json scripts field must contain an object.")
+        checks = [f"npm run {name}" for name in ("test", "typecheck", "lint")
+                  if isinstance(scripts.get(name), str) and scripts[name].strip()]
+        if not checks and isinstance(scripts.get("build"), str) and scripts["build"].strip():
+            checks = ["npm run build"]
+        if not checks:
+            raise ValueError("Define a test, typecheck, lint, or build script in package.json, or configure checks manually.")
+        return VerificationRecipe(["npm ci"], checks, ["node", "npm"])
+
+    raise ValueError(f"Unknown verification profile: {profile}")
 
 
 def verification_mutations(cfg, cwd: Path) -> list[str]:

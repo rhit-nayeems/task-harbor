@@ -6,9 +6,12 @@ from datetime import datetime, timezone
 from .backlog import parse_backlog
 from .contracts import load_contracts, validate_contract, unanswered
 from .gitops import head, ensure_repo
+from .handoff import hand_back, switch_agent, take_over
+from .models import TaskStatus
 from .orchestrator import Orchestrator
 from .preflight import baseline, suggestions
-from .reporting import run_report, write_html, review_text
+from .reporting import load_feedback, run_report, task_evidence, write_html, review_text
+from .revisions import prepare_revision
 from .state import atomic_write_json, load_state
 
 
@@ -57,13 +60,28 @@ def run_operator_command(args, repo, cfg):
     manager._acquire_run_lock()
     try:
         manager.state = load_state(run_dir / "state.json")
+        if args.command == "switch-agent":
+            packet = switch_agent(manager, provider=args.provider, model=args.model, effort=args.effort)
+            print(f"{args.provider} selected for this run. Handoff packet: {packet}\nResume the run to continue.")
+            return 0
         task = manager.state.tasks.get(args.task)
         if task is None:
             raise ValueError("Task not found")
-        if args.command == "answer":
+        if args.command == "revise":
+            prepare_revision(manager, task, args.checkpoint, args.review_time)
+            print("Revision prepared. Resume the run to start work.")
+        elif args.command == "takeover":
+            claim = take_over(manager, task)
+            print(f'Worktree: {claim["worktree"]}\nBranch: {claim["branch"]}\nHandoff packet: {claim["packet"]}')
+        elif args.command == "handback":
+            commit = hand_back(manager, task)
+            print(f"Returned {task.task_id} at {commit}. Resume the run to continue.")
+        elif args.command == "answer":
             contract = task.metadata.get("contract", {})
             if args.question not in contract.get("questions", {}) or not args.text.strip():
                 raise ValueError("Supply a known question ID and a nonempty answer")
+            if args.expected_question is not None and unanswered(contract).get(args.question) != args.expected_question:
+                raise ValueError("The question changed or was answered. Refresh the ticket before replying.")
             contract.setdefault("answers", {})[args.question] = args.text
             if not unanswered(contract) and task.metadata.get("blocked_kind") == "clarification":
                 task.blocked_reason = None
@@ -72,22 +90,27 @@ def run_operator_command(args, repo, cfg):
             manager._sync_backlog()
             print("Answer saved. Resume the run to continue.")
         else:
+            expected = args.expected_checkpoint
+            if expected is not None and (
+                not expected or task.status != TaskStatus.COMPLETE or task.checkpoint_commit != expected
+                or task_evidence(run_dir, task).get("checkpoint_commit") != expected
+            ):
+                raise ValueError("This review needs the current completed checkpoint and its evidence. Refresh the ticket.")
             if not math.isfinite(args.minutes) or args.minutes < 0:
                 raise ValueError("Review minutes must be finite and nonnegative")
             supervision = getattr(args, "supervision_minutes", None)
             repair = getattr(args, "repair_minutes", None)
             if any(value is not None and (not math.isfinite(value) or value < 0) for value in (supervision, repair)):
                 raise ValueError("Supervision and repair minutes must be finite and nonnegative")
-            path = run_dir / "feedback.json"
-            entries = json.loads(path.read_text(encoding="utf-8")) if path.exists() else []
+            entries = load_feedback(run_dir)
             entries.append({"task": args.task, "outcome": args.outcome, "active_review_minutes": args.minutes,
                             "active_supervision_minutes": supervision, "active_repair_minutes": repair,
                             "active_engineer_minutes": args.minutes + supervision + repair
                             if supervision is not None and repair is not None else None,
                             "note": args.note, "checkpoint": task.checkpoint_commit,
                             "time": datetime.now(timezone.utc).isoformat()})
-            atomic_write_json(path, entries)
-            print("Review feedback saved; task status was not changed.")
+            atomic_write_json(run_dir / "feedback.json", entries)
+            print("Review feedback saved.")
     finally:
         manager._release_run_lock()
     return 0

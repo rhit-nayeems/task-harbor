@@ -34,6 +34,50 @@ def test_empty_dashboard_does_not_write(tmp_path):
     asyncio.run(check())
 
 
+def test_delegate_previews_scope_and_launches_only_after_confirmation(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from opus_manager.config import Config
+    from test_orchestrator_integration import init_repo
+
+    repo = tmp_path / "repo"
+    init_repo(repo)
+    (repo / ".manager").mkdir()
+    Config(verification_commands=["python -m unittest"]).save(repo / ".manager/config.json")
+    launches = []
+
+    def launch(target, runs, *, delegation):
+        launches.append((target, delegation))
+        return SimpleNamespace(poll=lambda: None), runs.parent / "test.log"
+
+    monkeypatch.setattr("opus_manager.tui.launch_run", launch)
+
+    async def check():
+        app = HarborApp(repo)
+        async with app.run_test(size=(100, 38)) as pilot:
+            await pilot.click("#delegate")
+            app.screen.query_one("#delegate-task", Select).value = "TASK-001"
+            await pilot.click("#delegate-next")
+            await pilot.pause()
+            brief = str(app.screen.query_one("#confirm-text", Static).render())
+            assert "TASK-001" in brief and "works" in brief and "review evidence locally" in brief
+            assert not launches
+            await pilot.click("#cancel-start")
+            await pilot.pause()
+            assert not launches
+            await pilot.click("#delegate")
+            app.screen.query_one("#delegate-task", Select).value = "TASK-001"
+            await pilot.click("#delegate-next")
+            await pilot.pause()
+            await pilot.click("#confirm-start")
+            await pilot.pause()
+            assert len(launches) == 1
+            target, command = launches[0]
+            assert target == repo and command[:3] == ["--task", "TASK-001", "--confirmation"]
+            assert len(command[3]) == 64
+
+    asyncio.run(check())
+
+
 def test_navigation_refresh_switch_and_error_recovery(tmp_path):
     path, state = write_run(tmp_path)
     (path / "usage.json").write_text(json.dumps({"calls": [{"task": "API-1", "usage": {"input_tokens": 100}}]}))

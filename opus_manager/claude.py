@@ -52,7 +52,10 @@ class ClaudeClient:
 
         # Read-only roles get inspection/test tools but no direct file editors.
         # They run in disposable or manager-owned worktrees when shell access is required.
-        if role == "analysis":
+        if role == "draft":
+            cmd.extend(["--tools", "", "--disallowedTools", "mcp__*", "--disable-slash-commands",
+                        "--no-session-persistence"])
+        elif role == "analysis":
             # Claude plan permissions constrain analysis; this is not an OS sandbox.
             cmd.extend(["--permission-mode", "plan"])
         elif role == "read_only":

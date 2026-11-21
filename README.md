@@ -39,6 +39,18 @@ backlog, it also collects your first task and acceptance criteria. It requires
 verification and defaults to 20 calls per run. Existing tasks are preserved.
 The dashboard's **Set up** form supports the same flow.
 
+For common Python and npm-based TypeScript projects, the CLI can fill in a
+verification recipe. Preview it before saving:
+
+```sh
+task-harbor preflight --profile typescript
+task-harbor setup --profile typescript
+task-harbor preflight --run-checks
+```
+
+Use `--profile python` for Python. `setup` saves commands for later execution
+in a disposable worktree. [Profile details](docs/CONFIGURATION.md#verification-profiles)
+
 Add another task interactively, without editing Markdown:
 
 ```sh
@@ -46,6 +58,34 @@ task-harbor add-task
 ```
 
 Tasks added after a run starts stay queued for a future run.
+
+To queue an issue, work item, story, or task from a supported tracker, supply
+its URL and an observable acceptance criterion:
+
+```sh
+task-harbor import-issue https://linear.app/WORKSPACE/issue/ENG-123 --accept "An empty search returns a message"
+```
+
+The command imports the issue title and source link. It leaves the description
+and comments on GitHub. Repeat `--accept` for additional criteria. Importing the
+same issue again keeps the existing task and any local edits. See the [tracker
+setup guide](docs/CONFIGURATION.md#issue-trackers) for credentials and URL formats.
+Use `task-harbor project-issues BOARD_URL --query "status:Ready"` to find issue
+links on a GitHub Projects board.
+
+Choose **Delegate** in the dashboard to review and run just one queued task.
+Use the optional GitHub base branch field to authorize a draft PR after checks.
+The CLI supports the same workflow:
+
+```sh
+task-harbor delegate --task TASK_ID --preview
+task-harbor delegate --task TASK_ID
+task-harbor delegate --task TASK_ID --draft-pr main
+```
+
+Choose either local review or draft publication when you start a run.
+Publication uses the configured `origin` remote by default. If it is blocked,
+`resume` retries the saved publication without restarting agent work.
 
 Or edit `BACKLOG.md` directly:
 
@@ -97,16 +137,163 @@ Replace `RUN_ID` with an ID from `task-harbor runs`:
 ```sh
 task-harbor runs
 task-harbor review --run-id RUN_ID --html review.html
+task-harbor draft-pr --run-id RUN_ID --task TASK_ID --output pr-body.md
 task-harbor stop --run-id RUN_ID
 task-harbor resume --run-id RUN_ID
 ```
 
 The review report contains task evidence and verification results. Inspect the
 changes on `manager/integration/RUN_ID` before merging into your own branch.
+`draft-pr` exports Markdown for a completed task with evidence for its saved
+checkpoint. Review the body and check the destination PR's head before using it.
+
+To publish, sign in to the GitHub CLI and configure Git push access to the same
+GitHub repository. Start from that branch's current commit and use a run with one
+uncompleted task to keep the PR focused.
+
+```sh
+task-harbor publish-pr --run-id RUN_ID --task TASK_ID --base main
+```
+
+This explicitly runs the configured checks on a fresh commit containing the task
+patch, pushes a dedicated branch, and opens a draft PR. The PR records both the
+original task QA checkpoint and the new PR head. Harbor's backlog changes stay
+local. Use `--remote` to select another configured GitHub push remote. Retrying
+reuses the publication branch and matching open draft.
 `stop` pauses after current calls finish; `resume` uses the saved task requirements.
+
+To take over a task before it integrates, request a stop and wait for the run to
+pause. Takeover prints the task worktree and a saved handoff packet with the
+approved plan, acceptance criteria, and last verification evidence. Edit the
+task branch in that worktree, then hand it back and resume.
+
+```sh
+task-harbor takeover --run-id RUN_ID --task TASK_ID
+task-harbor handback --run-id RUN_ID --task TASK_ID
+task-harbor resume --run-id RUN_ID
+```
+
+Harbor holds one takeover per run and blocks resume and cleanup while it is
+active. Handback checkpoints changes locally and verifies a changed revision
+before integration. Returning an unchanged checkpoint preserves the saved
+continuation.
+
+To move a paused single-ticket delegation to Codex, use a model available in
+your account and then resume the run.
+
+```sh
+task-harbor switch-agent --run-id RUN_ID --provider codex --model MODEL
+task-harbor resume --run-id RUN_ID
+```
+
+The same command can switch to Claude with `--provider claude`. Harbor carries
+forward the saved plan, checkpoint, and QA evidence in a fresh session. The
+provider choice applies to this run. The project defaults and cumulative call
+budget stay in place. Use takeover and handback first if the worktree has
+uncheckpointed edits. The target provider must support the configured limits.
 
 Run `task-harbor guide` for setup help or `task-harbor --help` for all commands.
 To work on another directory, put `--repo "path/to/project"` before the command.
+
+## Graphical workspace
+
+Open the desktop workspace to browse tickets, review check results and diffs,
+and stop, resume, take over, or switch agents from the selected ticket.
+Expand a check to read its recorded output. Reply to blocking questions in the
+ticket, then resume. Completed checkpoints appear in the review queue until
+accepted. Each local review decision is saved with its checkpoint and notes.
+For a completed single-ticket run, request changes with notes and
+choose **Run revision** to continue from the reviewed commit. The returned
+revision has fresh verification and a diff against the previous checkpoint.
+If the run opened a GitHub draft PR, the verified revision advances the same
+draft branch from its last published head. Harbor pauses publication if that
+branch or the target base has changed.
+
+```sh
+python -m pip install ".[desktop]"
+task-harbor-desktop
+```
+
+The first launch opens a sample project. Choose **Open project** to select
+a local Git repository, then use **Project settings** to choose an agent and
+review the verification commands. **New ticket** lets you write a task,
+import an issue, or import a Markdown roadmap. The desktop launcher remembers
+the last repository.
+Use `task-harbor workspace --demo --browser` to preview the sample in a browser.
+Git and the selected provider's CLI need to be installed and configured to run
+live tasks.
+
+Use **New ticket → Import an issue** to preview a linked tracker ticket.
+Review its title and details and confirm the acceptance criteria before
+queueing it. Harbor copies criteria from explicit source fields or labeled
+sections. When the source has no explicit criteria, add your own in the
+preview. Reimporting a known issue opens the existing local ticket.
+
+Choose **New ticket → Browse GitHub Projects** to load a board using your
+GitHub CLI sign-in. Use GitHub filter syntax to narrow the fetch, then search
+the loaded issues by title, repository, or number. Open an existing ticket or
+review a new issue. Saving a reviewed issue returns you to the same results.
+To queue several, select up to five issues, choose **Review selected**, and
+confirm each draft before adding the batch. Your search and filters stay in place.
+
+Choose **New ticket → Import a Markdown roadmap** to preview tickets from a local
+file. Harbor recognizes unchecked checklists, task and phase sections, and tables
+with deliverable and acceptance columns. Open any candidate to edit its title,
+details, or acceptance criteria. Select the tickets you want to add to the project
+queue. Use **Edit ticket** on a queued item to refine it before work starts. Its
+original roadmap location stays visible. Reimporting the same item lets you open
+the existing ticket with your edits intact.
+
+Use **Prerequisites** when creating or editing a ticket to select work that
+must finish first. The **Waiting** filter shows tickets with unfinished
+prerequisites. Open any related ticket from the **Prerequisites** card to see
+its status or the tickets that depend on it. When the required work completes,
+the ticket returns to **Queued** and you can review its delegation brief.
+
+For items that may move or be renamed, add a project-wide unique ID at the end
+of the roadmap item title. For example:
+
+    - [ ] Export invoices <!-- harbor-id: invoice-export -->
+
+Keep the same ID across revisions or file renames. To link an item that is
+already queued, add the ID in its original location and reimport before moving
+or renaming it. Choose **Link stable ID** in the preview to confirm the match.
+On later imports, **Review source changes** compares the roadmap and ticket
+values. Apply a roadmap value, keep the current ticket value, or decide later
+for each changed field. Source updates are available before work starts.
+
+Use a second comment, `<!-- harbor-depends: schema, permissions -->`, at the
+end of an item title to require other items by their Harbor IDs. Prerequisites
+can appear anywhere in the same file or already be queued. The preview shows
+what each ticket requires. **Include prerequisites** selects any required items
+from the file that you left out, including earlier work in the chain. Add any
+missing acceptance criteria before saving the batch. If the roadmap changes a
+queued ticket's prerequisites, review that change after the new prerequisites
+are queued.
+
+Use **Capture** to write or paste notes, record a short clip, or choose an
+audio file. Install [whisper.cpp](https://github.com/ggml-org/whisper.cpp) and set
+your local model path in **Voice settings**. Harbor transcribes locally and
+uses temporary storage for audio. Microphone availability depends on the
+desktop window's media permissions. You can edit the draft yourself or send
+its text to the configured agent to structure it. Save a local ticket, download
+a Markdown document, or confirm the account and destination to publish a GitHub
+issue using the signed-in GitHub CLI.
+
+Use **Project settings → Project memory** to save conventions and decisions for
+future runs. Delegation shows the exact text that agents will receive. Each run
+keeps that version of the memory through resume and agent handoff.
+Use **Recall** to search saved run evidence and project lessons. After accepting
+a checkpoint, use **Save lesson** to capture a decision or technique with its
+source. Relevant lessons appear in future delegation briefs. Archiving a
+lesson removes it from new briefs while existing runs retain their snapshots.
+
+Build a native bundle on Windows, macOS, or Linux with
+`python scripts/build_desktop.py` after installing `pyinstaller`. The bundle
+is written to `dist/desktop`. The **Desktop builds** GitHub Actions workflow
+packages each operating system separately.
+Windows uses the WebView2 runtime. Linux uses Qt WebEngine and the graphics
+and window-system libraries provided by the desktop distribution.
 
 Agents execute local commands. Git worktrees are not a security sandbox.
 

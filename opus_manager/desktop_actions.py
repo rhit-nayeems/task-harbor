@@ -8,9 +8,17 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 
-def launch_run(repo: Path, runs: Path, run_id: str | None = None):
-    command = [sys.executable, "-m", "task_harbor", "--repo", str(repo)]
-    command += ["resume", "--run-id", run_id] if run_id else ["manage"]
+def cli_command(repo: Path) -> list[str]:
+    entry = ["--harbor-cli"] if getattr(sys, "frozen", False) else ["-m", "task_harbor"]
+    return [sys.executable, *entry, "--repo", str(repo)]
+
+
+def launch_run(repo: Path, runs: Path, run_id: str | None = None, *, delegation: list[str] | None = None):
+    command = cli_command(repo)
+    if delegation is not None:
+        command += ["delegate", *delegation]
+    else:
+        command += ["resume", "--run-id", run_id] if run_id else ["manage"]
     logs = runs.parent / "launch-logs"
     logs.mkdir(parents=True, exist_ok=True)
     name = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S-%f")

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import html
 import json
+import re
 from pathlib import Path
 
 from .state import load_state
@@ -18,6 +19,11 @@ def task_evidence(run_dir: Path, task) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def load_feedback(run_dir: Path) -> list[dict]:
+    path = run_dir / "feedback.json"
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else []
+
+
 def review_summary(task: dict, feedback: list) -> list[str]:
     """Describe recorded evidence without treating model claims as independent proof."""
     evidence = task["evidence"]
@@ -29,8 +35,15 @@ def review_summary(task: dict, feedback: list) -> list[str]:
     lines = ["Changed files: " + (", ".join(f["path"] for f in files) or "No diff evidence recorded."),
              f"Checks: {passed} passed, {len(checks) - passed} failed/timed out, {len(checks)} recorded.",
              "Checkpoint evidence: " + ("matches the task checkpoint." if matching else "missing or does not match; verify before accepting.")]
+    if task.get("source_url"):
+        lines.insert(0, "Source issue: " + task["source_url"])
     if evidence.get("summary"):
         lines.append("Recorded QA summary: " + str(evidence["summary"]))
+    if revision := task.get("review_revision"):
+        finding = evidence.get("revision") if matching else None
+        lines.append(f"Revision {revision['number']} follows review of {revision['checkpoint']}.")
+        if isinstance(finding, dict) and finding.get("evidence"):
+            lines.append(f"Requested changes: {finding.get('status', 'UNVERIFIED')} ({finding['evidence']})")
     acceptance = evidence.get("acceptance", [])
     for index, criterion in enumerate(task.get("acceptance_criteria", []), 1):
         item = next((a for a in acceptance if a.get("criterion_id") == f"AC-{index}" or a.get("criterion") == criterion), {})
@@ -55,6 +68,18 @@ def review_summary(task: dict, feedback: list) -> list[str]:
 
 def review_text(report: dict, task_id: str | None = None) -> str:
     lines = [f'Task Harbor review: {report["run_id"]}', f'Branch: {report["integration_branch"]}']
+    if settings := report.get("agent_override"):
+        lines.append(f'Agent: {settings["provider"]} / {settings["model"]}')
+    claim = report.get("human_takeover")
+    if claim and (task_id is None or claim["task"] == task_id):
+        lines.append(f'Human takeover: {claim["task"]} in {claim["worktree"]}')
+        lines.append(f'Handoff packet: {claim["packet"]}')
+    if report.get("draft_pr_error"):
+        lines.append(f'Draft PR blocked: {report["draft_pr_error"]}')
+    if report.get("draft_pr_url"):
+        lines.append(f'Draft PR: {report["draft_pr_url"]}')
+        if report.get("draft_pr_head"):
+            lines.append(f'Last published head: {report["draft_pr_head"]}')
     selected = [t for t in report["tasks"] if task_id is None or t["id"] == task_id]
     if not selected:
         raise ValueError(f"Task not found: {task_id}")
@@ -77,24 +102,87 @@ def review_text(report: dict, task_id: str | None = None) -> str:
     return "\n".join(lines)
 
 
+def draft_pr_body(report: dict, task_id: str, *, include_local_details: bool = True) -> str:
+    task = next((item for item in report["tasks"] if item["id"] == task_id), None)
+    if task is None:
+        raise ValueError(f"Task not found: {task_id}")
+    evidence = task["evidence"]
+    checkpoint = task.get("checkpoint")
+    if task["status"] != "COMPLETE" or not checkpoint or checkpoint != evidence.get("checkpoint_commit"):
+        raise ValueError("Draft PR export requires a completed task with evidence for its saved checkpoint.")
+
+    def plain(value: str) -> str:
+        text = html.escape(" ".join(value.split()), quote=False)
+        return re.sub(r"([\\`*_{}\[\]~#])", r"\\\1", text).replace("@", "&#64;")
+
+    lines = ["## Summary", "", plain(task["title"]), ""]
+    if task.get("source_url"):
+        lines.extend([f'**Source issue** {plain(task["source_url"])}', ""])
+    lines.extend(["## Evidence", "", f"**Evidence checkpoint** {plain(checkpoint)}", ""])
+    verification = evidence.get("verification_level", "unknown").replace("_", " ")
+    lines.extend([f"**Verification method** {plain(verification)}", ""])
+
+    files = evidence.get("changes", {}).get("files", [])
+    lines.append("**Changed files**")
+    lines.extend(f'- {plain(file["path"])}' for file in files)
+    if not files:
+        lines.append("- No diff evidence recorded.")
+    lines.extend(["", "**Acceptance criteria**"])
+    outcomes = {item.get("criterion_id"): item for item in evidence.get("acceptance", [])}
+    for index, criterion in enumerate(task["acceptance_criteria"], 1):
+        result = outcomes.get(f"AC-{index}", {})
+        lines.append(f'- {plain(criterion)} ({plain(result.get("status", "unverified"))})')
+    if not task["acceptance_criteria"]:
+        lines.append("- No criteria recorded.")
+
+    lines.extend(["", "**Recorded checks**"])
+    reproduction = evidence.get("reproduction", {})
+    before = (reproduction.get("before") or {}).get("checks", [])
+    checks = evidence.get("harness_checks", [])
+    for phase, records in (("Before", before), ("At checkpoint", checks)):
+        for index, record in enumerate(records, 1):
+            code = record.get("exit_code")
+            outcome = "timed out" if record.get("timed_out") else f"exit {code}" if code is not None else "exit unknown"
+            label = plain(record.get("command", "Command unavailable")) if include_local_details else f"Check {index}"
+            lines.append(f"- {phase} — {label} ({outcome})")
+    if not checks:
+        lines.append("- No checks recorded at this checkpoint.")
+
+    lines.extend(["", "## Review", ""])
+    reviews = [item for item in report.get("feedback", [])
+               if item.get("task") == task_id and item.get("checkpoint") == checkpoint]
+    outcome = plain(reviews[-1]["outcome"]) if reviews else "pending"
+    lines.append(f"- Human review for this checkpoint is {outcome}.")
+    if include_local_details:
+        lines.append("- Confirm the pull request head and rerun checks if it differs from the recorded checkpoint.")
+        lines.extend(f"- {plain(str(risk))}" for risk in evidence.get("risks", []))
+    return "\n".join(lines) + "\n"
+
+
 def run_report(run_dir: Path) -> dict:
     state = load_state(run_dir / "state.json")
     usage_file = run_dir / "usage.json"
     usage = json.loads(usage_file.read_text(encoding="utf-8")) if usage_file.exists() else {"calls": []}
-    feedback_path = run_dir / "feedback.json"
-    feedback = json.loads(feedback_path.read_text(encoding="utf-8")) if feedback_path.exists() else []
+    feedback = load_feedback(run_dir)
     completed = sum(t.status.value == "COMPLETE" for t in state.tasks.values())
     totals = summarize(usage)
     return {"run_id": state.run_id, "provider": state.provider, "integration_branch": state.integration_branch,
+            "agent_override": state.agent_override,
+            "delegated_task": state.delegated_task, "draft_pr_url": state.draft_pr_url,
+            "draft_pr_error": state.draft_pr_error, "draft_pr_ready": state.draft_pr_ready,
+            "draft_pr_head": state.draft_pr_head, "draft_pr_update_pending": state.draft_pr_update_pending,
             "feedback": feedback, "active_review_minutes": sum(f["active_review_minutes"] for f in feedback),
             "paused": state.paused, "stop_reason": state.stop_reason,
+            "human_takeover": state.human_takeover,
             "completed": completed, "total": len(state.tasks), "usage": totals,
             "reported_cost_per_completed_task": totals["reported_cost_usd"] / completed if completed else None,
             "tasks": [{"id": t.task_id, "title": t.title, "status": t.status.value,
                        "dependencies": t.dependencies, "blocked_reason": t.blocked_reason,
                        "next_action": t.next_action, "generation": t.generation,
                        "checkpoint": t.checkpoint_commit,
+                       "review_revision": t.metadata.get("review_revision"),
                        "acceptance_criteria": t.acceptance_criteria,
+                       "source_id": t.source_id, "source_url": t.source_url,
                        "contract": t.metadata.get("contract", {}),
                        "evidence": task_evidence(run_dir, t),
                        "usage": summarize({"calls": [c for c in usage["calls"] if c.get("task") == t.task_id]})}

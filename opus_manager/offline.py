@@ -10,7 +10,7 @@ from pathlib import Path
 from .backlog import parse_backlog
 from .config import Config
 from .contracts import load_contracts, unanswered, validate_contract
-from .gitops import git
+from .gitops import git, meaningful_dirty
 from .models import TaskStatus
 from .orchestrator import ManagerError, validate_tasks
 from .state import load_state
@@ -47,7 +47,7 @@ def readiness(repo: Path) -> dict:
         add("Git", "error", "Use a Git repository with at least one commit.")
     else:
         add("Git", "pass", "Repository has a committed starting point.")
-        dirty = bool(git(repo, "status", "--porcelain", check=False).stdout.strip())
+        dirty = bool(meaningful_dirty(repo, cfg.manager_dir, cfg.backlog_file))
         add("Working tree", "warning" if dirty and cfg.allow_dirty_repo else "error" if dirty else "pass",
             "Uncommitted changes exist; commit or stash them before a run." if dirty else "Working tree is clean.")
         identity = all(git(repo, "config", key, check=False).stdout.strip()
@@ -72,7 +72,7 @@ def readiness(repo: Path) -> dict:
     add("Usage limit", "pass" if cfg.max_agent_calls else "warning",
         f"Run limited to {cfg.max_agent_calls} agent calls." if cfg.max_agent_calls else "No run-wide call limit is configured.")
     try:
-        tasks = parse_backlog(repo / cfg.backlog_file)
+        tasks = parse_backlog(repo / cfg.backlog_file, allow_empty=True)
         validate_tasks(tasks)
         add("Backlog", "pass" if tasks else "error",
             f"{len(tasks)} task(s) validated." if tasks else "Backlog contains no tasks.")
@@ -106,7 +106,9 @@ def saved_runs(repo: Path, status: str | None = None) -> dict:
             state = load_state(directory / "state.json")
             tasks = list(state.tasks.values())
             complete = sum(t.status == TaskStatus.COMPLETE for t in tasks)
-            kind = "complete" if tasks and complete == len(tasks) else "paused" if state.paused else "unfinished"
+            publication_pending = state.draft_pr_base and (not state.draft_pr_url or state.draft_pr_update_pending)
+            complete_run = tasks and complete == len(tasks) and not publication_pending
+            kind = "complete" if complete_run else "paused" if state.paused else "unfinished"
             item = {"id": directory.name, "status": kind, "provider": state.provider,
                     "completed": complete, "total": len(tasks),
                     "blocked": sum(t.blocked for t in tasks), "stop_reason": state.stop_reason,

@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="harbor-token" content="__HARBOR_TOKEN__">
+  <meta name="color-scheme" content="dark">
+  <title>Task Harbor — Workspace</title>
+  <link rel="stylesheet" href="/app.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <a class="skip" href="#detail">Skip to selected ticket</a>
+  <header class="topbar">
+    <div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i><i></i></span>Task Harbor</div>
+    <div class="project"><span class="project-icon" aria-hidden="true">▱</span><span id="project">Workspace</span><span id="branch" class="branch"></span></div>
+    <div class="top-actions">
+      <button id="open-project" class="button secondary">Open project</button>
+      <button id="project-settings" class="button secondary" hidden>Project settings</button>
+      <button id="capture" class="button secondary" hidden>Capture</button>
+      <button id="recall" class="button secondary" hidden>Recall</button>
+      <button id="new-ticket" class="button primary"><span aria-hidden="true">+</span> New ticket</button>
+    </div>
+  </header>
+  <main class="workspace">
+    <aside class="queue" aria-labelledby="queue-heading">
+      <div class="queue-head"><h1 id="queue-heading">Work queue</h1><span id="queue-count" class="count"></span></div>
+      <div class="search"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="Find a ticket…" aria-label="Find a ticket"><kbd>/</kbd></div>
+      <nav class="filters" aria-label="Filter tickets" id="filters"></nav>
+      <div id="tickets" class="tickets"></div>
+      <div class="queue-footer"><span class="live-dot"></span><span id="connection">Connecting…</span></div>
+    </aside>
+    <section class="detail" id="detail" aria-label="Selected ticket" tabindex="-1">
+      <div class="ticket-head" id="ticket-head"><p class="muted">Loading workspace…</p></div>
+      <nav id="tabs" class="tabs" aria-label="Ticket views"></nav>
+      <div id="view" class="view"></div>
+    </section>
+    <aside class="inspector" id="inspector" aria-label="Run controls and saved checkpoint"></aside>
+  </main>
+  <footer class="statusbar"><span><span class="live-dot"></span> <span id="footer-mode">Local workspace</span></span><span><kbd>/</kbd> Search tickets <span class="divider">·</span> <kbd>Esc</kbd> Close dialog</span></footer>
+  <div id="notice" class="toast" role="status" aria-live="polite" hidden></div>
+  <dialog id="dialog"><header><h2 id="dialog-title"></h2><button class="close" id="dialog-close" type="button" aria-label="Close dialog">×</button></header><form id="form"><div id="dialog-body"></div><p id="dialog-error" role="alert" hidden></p><footer><button type="button" id="dialog-cancel" class="button secondary">Cancel</button><button type="submit" class="button primary" id="dialog-submit"></button></footer></form></dialog>
+</body>
+</html>

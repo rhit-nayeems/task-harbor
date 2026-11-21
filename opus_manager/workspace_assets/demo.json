@@ -1,0 +1,74 @@
+{
+  "project": "harbor-labs / relay",
+  "branch": "main",
+  "demo": true,
+  "rows": [
+    {
+      "id": "REL-142", "title": "Retry transient webhook deliveries", "status": "QA_FAIL", "category": "attention",
+      "run_id": "sample-rel-142", "delegated": true, "paused": true, "can_takeover": true,
+      "provider": "codex", "owner": "Implementer", "checkpoint": "8f41c90e2fd0d009",
+      "evidence_commit": "8f41c90e2fd0d009", "task_branch": "manager/task/REL-142",
+      "next_action": "Resolve the timeout retry before resuming verification.",
+      "stop_reason": "Verification found a timeout case that still needs a retry.",
+      "summary": "Successful deliveries and permanent failures behave as expected. The timeout path still exits early.",
+      "acceptance_criteria": ["Retry transient network failures up to three times.", "Deliver each event once after a successful response.", "Skip retries for permanent 4xx responses."],
+      "acceptance": [
+        {"criterion_id": "AC-1", "status": "FAIL", "evidence": "The timeout case exits before a second attempt."},
+        {"criterion_id": "AC-2", "status": "PASS", "evidence": "The successful-delivery test records a single send."},
+        {"criterion_id": "AC-3", "status": "PASS", "evidence": "The permanent-failure test records no retry."}
+      ],
+      "checks": [
+        {"command": "pytest tests/test_webhooks.py -q", "exit_code": 1, "duration_seconds": 0.41, "output": "FAILED tests/test_webhooks.py::test_retries_after_timeout\nAssertionError: expected 2 delivery attempts, got 1"},
+        {"command": "ruff check relay/webhooks.py", "exit_code": 0},
+        {"command": "git diff --check", "exit_code": 0}
+      ],
+      "files": [{"path": "relay/webhooks.py", "diff": "@@ -31,5 +31,8 @@ def deliver(event):\n-    return send(event)\n+    for attempt in range(3):\n+        response = send(event)\n+        if not is_transient(response):\n+            return response\n+    return response"}],
+      "events": [
+        {"kind": "RUN_STARTED", "time": "2026-11-20T15:28:00Z"},
+        {"kind": "PLAN_APPROVED", "time": "2026-11-20T15:30:00Z"},
+        {"kind": "IMPLEMENTATION_CHECKPOINT", "time": "2026-11-20T15:36:00Z"},
+        {"kind": "QA_FAILED", "time": "2026-11-20T15:38:00Z"},
+        {"kind": "RUN_PAUSED", "time": "2026-11-20T15:40:00Z", "reason": "Paused before repair"}
+      ],
+      "plan": "1. Route retryable transport and HTTP failures through the same retry policy.\n2. Stop retrying on success or a permanent response.\n3. Verify timeout, success, and 4xx behavior with focused tests.",
+      "usage": {"agent_calls": 5}
+    },
+    {
+      "id": "REL-139", "title": "Add pagination to the event log", "status": "IMPLEMENTING", "category": "active",
+      "run_id": "sample-rel-139", "active": true, "provider": "claude", "owner": "Implementer",
+      "next_action": "Implement cursor pagination in the event log API.",
+      "acceptance_criteria": ["Return a cursor with the first page when more events exist.", "Return each event once across consecutive pages."],
+      "plan": "Add stable cursor ordering and extend the event log tests.",
+      "events": [{"kind": "PLAN_APPROVED", "time": "2026-11-20T15:43:00Z"}]
+    },
+    {
+      "id": "REL-148", "title": "Surface delivery attempts in the API", "status": "UNPLANNED", "category": "queued",
+      "provider": "codex", "next_action": "Review the brief before delegating.",
+      "acceptance_criteria": ["Include attempt count in the delivery response.", "Keep existing response fields compatible."]
+    },
+    {
+      "id": "REL-151", "title": "Document webhook signature rotation", "status": "UNPLANNED", "category": "queued",
+      "provider": "claude", "next_action": "Review the brief before delegating.",
+      "acceptance_criteria": ["Document how to rotate a secret without interrupting delivery."]
+    },
+    {
+      "id": "REL-131", "title": "Keep event IDs stable across retries", "status": "COMPLETE", "category": "review", "can_review": true,
+      "run_id": "sample-rel-131", "provider": "codex", "checkpoint": "6bd142e7ac09198e",
+      "evidence_commit": "6bd142e7ac09198e", "next_action": "Inspect the verified change.",
+      "summary": "Retried deliveries now reuse the original event ID.",
+      "checks": [{"command": "pytest tests/test_event_ids.py -q", "exit_code": 0}],
+      "acceptance_criteria": ["Preserve event IDs when a delivery retries."],
+      "acceptance": [{"criterion_id": "AC-1", "status": "PASS", "evidence": "Initial and retried payloads share the same event ID."}],
+      "files": [{"path": "relay/events.py", "diff": "@@ -72,2 +72,2 @@ def retry(event):\n-    event_id = new_event_id()\n+    event_id = event.id"}],
+      "events": [{"kind": "TASK_COMPLETE", "time": "2026-11-20T15:14:00Z"}]
+    },
+    {
+      "id": "REL-146", "title": "Apply a retention window to delivery logs", "status": "PLAN_REVIEW", "category": "attention",
+      "run_id": "sample-rel-146", "paused": true, "provider": "claude",
+      "questions": {"Q-1": "Should the retention window apply to failed deliveries as well as successful ones?"},
+      "next_action": "Answer the scope question so planning can continue.",
+      "acceptance_criteria": ["Prune logs outside the approved retention window."],
+      "events": [{"kind": "CLARIFICATION_REQUESTED", "time": "2026-11-20T15:48:00Z"}]
+    }
+  ]
+}

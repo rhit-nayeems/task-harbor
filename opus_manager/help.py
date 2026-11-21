@@ -6,6 +6,12 @@ For guided configuration in your own repository, run task-harbor setup.
 It requires checks and defaults to a 20-call run limit.
 For a new backlog, setup asks for your first task and acceptance criteria.
 Use task-harbor add-task to add another task. Dashboard Set up has the same fields.
+Use task-harbor import-issue URL --accept "Expected behavior" to queue a tracker
+item. Use task-harbor project-issues BOARD_URL to find issues on a GitHub board.
+Choose Delegate in the dashboard to review and run a single queued task. In
+the terminal, use task-harbor delegate --task TASK_ID --preview.
+Use preflight --profile python or preflight --profile typescript to preview a
+verification recipe. Pass the same --profile to setup to save it.
 
 1. Open a terminal in your Git repository (with at least one commit).
    task-harbor setup
@@ -43,8 +49,18 @@ Review results on manager/integration/RUN_ID. Nothing is automatically pushed.
 EVIDENCE AND QUESTIONS
 Press E in the dashboard to inspect a task, P for suggested checks.
    task-harbor review --run-id RUN_ID --html review.html
+   task-harbor draft-pr --run-id RUN_ID --task TASK_ID --output pr-body.md
+   task-harbor publish-pr --run-id RUN_ID --task TASK_ID --base main
    task-harbor questions --run-id RUN_ID
    task-harbor answer --run-id RUN_ID --task TASK_ID --question Q-1 --text "Your answer"
+   task-harbor resume --run-id RUN_ID
+To edit an in-flight task, stop the run and wait for it to pause.
+   task-harbor takeover --run-id RUN_ID --task TASK_ID
+Edit the printed worktree, then checkpoint the changes and resume.
+   task-harbor handback --run-id RUN_ID --task TASK_ID
+   task-harbor resume --run-id RUN_ID
+To transfer a paused delegation at a saved checkpoint to a fresh agent session:
+   task-harbor switch-agent --run-id RUN_ID --provider codex --model MODEL
    task-harbor resume --run-id RUN_ID
 Record your review outcome separately from model QA:
    task-harbor feedback --run-id RUN_ID --task TASK_ID --outcome accepted --minutes 5

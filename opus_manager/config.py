@@ -113,6 +113,10 @@ class Config:
     def save(self, path: Path) -> None:
         path.write_text(json.dumps(asdict(self), indent=2) + "\n", encoding="utf-8")
 
+    def run_agent_settings(self) -> dict:
+        return {"provider": self.provider, "model": self.model, "effort": self.effort,
+                "max_run_cost_usd": self.max_run_cost_usd, "max_call_cost_usd": self.max_call_cost_usd}
+
     @classmethod
     def load(cls, path: Path) -> "Config":
         if not path.exists():

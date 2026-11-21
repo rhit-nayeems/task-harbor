@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import asyncio
 import sys
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 
@@ -18,6 +19,7 @@ from .reporting import run_report
 from .help import GUIDE
 from .desktop_actions import launch_run
 from .reporting import review_text
+from .state import load_state
 
 
 class ProjectSetup(ModalScreen):
@@ -107,8 +109,10 @@ class ConfirmRun(ModalScreen):
     BINDINGS = [("escape", "cancel", "Cancel")]
     DEFAULT_CSS = """
     ConfirmRun { align: center middle; background: #000000 70%; }
-    #confirm-panel { width: 80%; height: auto; max-height: 90%; border: round #66e3c4; padding: 1 2; background: #111e2c; }
+    #confirm-panel { width: 80%; height: 78%; border: round #66e3c4; padding: 1 2; background: #111e2c; }
+    #confirm-body { height: 1fr; }
     #confirm-text { height: auto; margin-bottom: 1; }
+    #confirm-buttons { height: 3; }
     """
 
     def __init__(self, description: str):
@@ -116,16 +120,56 @@ class ConfirmRun(ModalScreen):
         self.description = description
 
     def compose(self) -> ComposeResult:
-        with VerticalScroll(id="confirm-panel"):
-            yield Static(self.description, id="confirm-text", markup=False)
-            yield Button("Start agent work", id="confirm-start", variant="success")
-            yield Button("Cancel", id="cancel-start")
+        with Vertical(id="confirm-panel"):
+            with VerticalScroll(id="confirm-body"):
+                yield Static(self.description, id="confirm-text", markup=False)
+            with Horizontal(id="confirm-buttons"):
+                yield Button("Start agent work", id="confirm-start", variant="success")
+                yield Button("Cancel", id="cancel-start")
 
     def action_cancel(self) -> None:
         self.dismiss(False)
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         self.dismiss(event.button.id == "confirm-start")
+
+
+class SelectTask(ModalScreen):
+    BINDINGS = [("escape", "cancel", "Cancel")]
+    DEFAULT_CSS = """
+    SelectTask { align: center middle; background: #000000 70%; }
+    #delegate-panel { width: 90%; height: auto; max-height: 90%; border: round #66e3c4; padding: 1 2; background: #111e2c; }
+    #delegate-panel Static { height: auto; margin-top: 1; }
+    """
+
+    def __init__(self, tasks):
+        super().__init__()
+        self.tasks = tasks
+
+    def compose(self):
+        with VerticalScroll(id="delegate-panel"):
+            yield Static("Choose one backlog task")
+            yield Select([(f"{task.task_id} — {task.title}", task.task_id) for task in self.tasks], id="delegate-task")
+            yield Static("GitHub base branch for a draft PR (optional, uses origin)")
+            yield Input(placeholder="Leave blank for local review", id="delegate-base")
+            yield Static("", id="delegate-error", markup=False)
+            with Horizontal(classes="modal-buttons"):
+                yield Button("Review brief", id="delegate-next", variant="primary")
+                yield Button("Cancel", id="delegate-cancel")
+
+    def action_cancel(self):
+        self.dismiss(None)
+
+    def on_button_pressed(self, event: Button.Pressed):
+        event.stop()
+        if event.button.id == "delegate-cancel":
+            self.action_cancel()
+        elif event.button.id == "delegate-next":
+            selected = self.query_one("#delegate-task", Select).value
+            if selected == Select.BLANK:
+                self.query_one("#delegate-error", Static).update("Select a task first.")
+                return
+            self.dismiss((str(selected), self.query_one("#delegate-base", Input).value.strip() or None))
 
 
 class HelpScreen(ModalScreen):
@@ -185,7 +229,7 @@ class HarborApp(App):
     #brand { height: 5; padding: 1 2; background: #111e2c; color: #66e3c4; text-style: bold; }
     #workspace { height: 1; margin: 0 2; color: #8295aa; }
     #actions { height: 3; margin: 1 2 0 2; }
-    #actions Button { min-width: 10; width: 1fr; margin-right: 1; }
+    #actions Button { min-width: 9; width: 1fr; margin-right: 1; }
     #action-result { height: auto; max-height: 5; margin: 0 2; color: #f2c777; }
     #welcome { height: auto; padding: 1 2; margin: 1 2; border: round #66e3c4; background: #111e2c; }
     #completion { height: 1; margin: 0 2; }
@@ -231,6 +275,7 @@ class HarborApp(App):
             yield Button("Set up", id="setup")
             yield Button("Validate", id="validate")
             yield Button("New run", id="start", variant="success")
+            yield Button("Delegate", id="delegate")
             yield Button("Resume", id="resume")
             yield Button("Stop", id="stop", variant="warning")
             yield Button("Review", id="review")
@@ -294,7 +339,7 @@ class HarborApp(App):
             event.stop()
             self.action_evidence()
             return
-        if action not in {"setup", "validate", "start", "resume", "stop"}:
+        if action not in {"setup", "validate", "start", "resume", "stop", "delegate"}:
             return
         event.stop()
         if self.action_busy:
@@ -302,6 +347,22 @@ class HarborApp(App):
         if action == "setup":
             try:
                 self.push_screen(ProjectSetup(self.repo), self.setup_finished)
+            except (OSError, ValueError, TypeError) as exc:
+                self.action_message(str(exc))
+            return
+        if action == "delegate":
+            if self.launched_process and self.launched_process.poll() is None:
+                self.action_message("A run launched here is still running. Stop it or wait before launching another.")
+                return
+            from .backlog import parse_backlog
+            from .models import TaskStatus
+            from .offline import read_config
+            try:
+                tasks = parse_backlog(self.repo / read_config(self.repo).backlog_file)
+                queued = [task for task in tasks.values() if task.status != TaskStatus.COMPLETE and task.acceptance_criteria]
+                if not queued:
+                    raise ValueError("Add or import a task with acceptance criteria first.")
+                self.push_screen(SelectTask(queued), self.review_delegation)
             except (OSError, ValueError, TypeError) as exc:
                 self.action_message(str(exc))
             return
@@ -318,6 +379,12 @@ class HarborApp(App):
                 self.resume_target = self.selected_run if action == "resume" else None
                 if action == "resume" and not self.resume_target:
                     raise ValueError("Select a saved run to resume.")
+                if self.resume_target:
+                    state = load_state(self.runs / self.resume_target / "state.json")
+                    if state.human_takeover:
+                        raise ValueError("Hand the task back to Harbor before resuming.")
+                    if state.agent_override:
+                        cfg = replace(cfg, **state.agent_override)
                 verb = f"Resume {self.resume_target}" if self.resume_target else "Start a new run"
                 self.push_screen(ConfirmRun(
                     f"{verb}\n\nProject: {self.repo}\nProvider: {cfg.provider}\nModel: {cfg.model}\n"
@@ -358,6 +425,32 @@ class HarborApp(App):
             if not self.resume_target:
                 self.awaiting_new_run = set(self.run_names)
             self.action_message(f"Agent work launched. Closing this window won't stop it.\nLaunch output: {self.launch_log}")
+        except (OSError, ValueError) as exc:
+            self.action_message(f"Could not launch: {exc}")
+
+    def review_delegation(self, selected):
+        if selected is None:
+            return
+        from .delegation import delegation_brief
+        task_id, base = selected
+        try:
+            brief = delegation_brief(self.repo, task_id, base)
+        except (OSError, ValueError, RuntimeError) as exc:
+            self.action_message(str(exc))
+            return
+        command = ["--task", task_id, "--confirmation", brief.confirmation]
+        if base:
+            command.extend(["--draft-pr", base])
+        self.push_screen(ConfirmRun(brief.text), lambda confirmed: self.confirm_delegation(confirmed, command))
+
+    def confirm_delegation(self, confirmed: bool, command: list[str]) -> None:
+        if not confirmed:
+            return
+        try:
+            self.runs = runs_directory(self.repo)
+            self.launched_process, self.launch_log = launch_run(self.repo, self.runs, delegation=command)
+            self.awaiting_new_run = set(self.run_names)
+            self.action_message(f"Task delegated. Work continues if you close the dashboard.\nLaunch output: {self.launch_log}")
         except (OSError, ValueError) as exc:
             self.action_message(f"Could not launch: {exc}")
 
@@ -425,8 +518,14 @@ class HarborApp(App):
             events = event_tail(run_dir / "events.jsonl")
             updated = datetime.fromtimestamp((run_dir / "state.json").stat().st_mtime).strftime("%H:%M:%S")
             self.query_one("#events", Static).update(events)
-            state = "Paused" if report["paused"] else "Complete" if report["completed"] == report["total"] else "Saved state"
-            self.query_one("#notice", Static).update(f'{state} · saved {updated} · refreshes every 2s · {report["stop_reason"] or "Viewing saved progress. F1 for help."}')
+            if report["paused"]:
+                state = "Paused"
+            elif report["draft_pr_ready"] and (not report["draft_pr_url"] or report.get("draft_pr_update_pending")):
+                state = "Draft PR pending"
+            else:
+                state = "Complete" if report["completed"] == report["total"] else "Saved state"
+            result = report.get("draft_pr_error") or report.get("draft_pr_url") or report["stop_reason"]
+            self.query_one("#notice", Static).update(f'{state} · saved {updated} · refreshes every 2s · {result or "Viewing saved progress. F1 for help."}')
             if report == self.report:
                 return
             table = self.query_one(DataTable)
@@ -471,10 +570,14 @@ class HarborApp(App):
             return
         task = self.report["tasks"][row]
         tokens = task["usage"]["tokens"]
+        claim = self.report.get("human_takeover")
+        takeover = (f'Human takeover\nWorktree: {claim["worktree"]}\nHandoff packet: {claim["packet"]}\n\n'
+                    if claim and claim["task"] == task["id"] else "")
         self.query_one("#details", Static).update(
             f'{task["id"]}\n{task["title"]}\n\n'
             f'Status: {task["status"]}\nDependencies: {", ".join(task["dependencies"]) or "None"}\n'
             f'Generation: {task["generation"]}\n\n'
+            f'{takeover}'
             f'Next: {task["next_action"] or "—"}\n'
             f'Blocked: {task["blocked_reason"] or "No"}\n\n'
             f'Checkpoint: {task["checkpoint"] or "—"}\n\n'

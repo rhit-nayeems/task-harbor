@@ -59,6 +59,76 @@ Codex, run checks that need filesystem writes here rather than relying on the
 read-only QA agent. QA receives the command results and checks each acceptance
 criterion. Review fixes run the same configured checks before model QA.
 
+## Issue trackers
+
+Run `task-harbor import-issue URL --accept "Expected behavior"`. Repeat
+`--accept` for additional criteria. Import reads the title and stable ID,
+adds the source link to the local backlog, and preserves any existing task for
+that issue. The command leaves issue status and comments under your control.
+
+The desktop import fetches the issue for review before it writes to the local
+backlog. Harbor converts rich tracker descriptions to editable text and copies
+criteria from a dedicated field or an explicit acceptance section. Jira Cloud
+uses Atlassian Document Format for rich descriptions. Azure Boards exposes
+acceptance criteria as a rich-text field. [Jira document format](https://developer.atlassian.com/cloud/jira/platform/apis/document/structure/) · [Azure Boards fields](https://learn.microsoft.com/en-us/azure/devops/boards/queries/titles-ids-descriptions?view=azure-devops)
+
+| Tracker | Issue URL | Local authentication |
+| --- | --- | --- |
+| GitHub | `https://github.com/OWNER/REPO/issues/123` | Install `gh` and run `gh auth login`. [GitHub CLI](https://cli.github.com/manual/gh_auth_login) |
+| Linear | `https://linear.app/WORKSPACE/issue/ENG-123` | Set `LINEAR_API_KEY` to a personal API key with access to the workspace. [Linear API](https://linear.app/developers/graphql) |
+| Jira Cloud | `https://SITE.atlassian.net/browse/ENG-123` | Set `JIRA_URL` to `https://SITE.atlassian.net`, `JIRA_EMAIL` to your account email, and `JIRA_API_TOKEN` to an API token for direct site access. [Jira local script authentication](https://developer.atlassian.com/cloud/jira/platform/basic-auth-for-rest-apis/) |
+| GitLab | `https://gitlab.com/GROUP/PROJECT/-/work_items/123` or `/-/issues/123` for a project issue | Set `GITLAB_TOKEN` for issues that require authentication. For self-managed GitLab, set `GITLAB_URL` to the HTTPS origin at the root of the host. When set, it selects that host for this command. [GitLab Issues API](https://docs.gitlab.com/api/issues/#retrieve-a-project-issue) |
+| Azure Boards | `https://dev.azure.com/ORG/PROJECT/_workitems/edit/123` | Set `AZURE_DEVOPS_ORG` to the organization slug. Set `AZURE_DEVOPS_TOKEN` to a Microsoft Entra access token for Azure DevOps, or `AZURE_DEVOPS_PAT` to a PAT with work item read access. [Azure DevOps REST authentication](https://learn.microsoft.com/en-us/azure/devops/integrate/how-to/call-rest-api) |
+| ServiceNow Agile Development | `https://INSTANCE.service-now.com/rm_story.do?sys_id=STORY_SYS_ID` | Set `SERVICENOW_URL` to the HTTPS instance origin and `SERVICENOW_TOKEN` to an OAuth access token with read access to `rm_story`. Direct links and classic navigator links are supported. [ServiceNow Table API](https://www.servicenow.com/docs/r/api-reference/rest-apis/c_TableAPI.html) |
+| Shortcut | `https://app.shortcut.com/WORKSPACE/story/123` | Set `SHORTCUT_API_TOKEN` to a v4 token with read access for the workspace. [Shortcut API v4](https://developer.shortcut.com/api/rest/v4) |
+| Asana | `https://app.asana.com/1/WORKSPACE/task/TASK_ID` | Set `ASANA_ACCESS_TOKEN` to an access token with permission to read the task. [Asana Tasks API](https://developers.asana.com/reference/gettask) |
+
+Set credentials in your shell environment. Imported tasks from any tracker can
+use the GitHub draft PR flow when the code repository is hosted on GitHub.
+
+For **Browse GitHub Projects** in the desktop app, use a board link from a
+personal or organization project. Links copied from a specific view open the
+parent board. Enter a GitHub filter to narrow what Harbor fetches. The last
+successful board URL and GitHub filter are saved per local repository and
+prefilled the next time you open the board picker. Use **Load
+more items** to expand the fetch up to 200 board items. [GitHub CLI project item-list](https://cli.github.com/manual/gh_project_item-list)
+
+To select work from GitHub Projects, sign in with GitHub CLI using the
+`read:project` scope, then list repository issues from the board:
+
+```sh
+task-harbor project-issues https://github.com/orgs/OWNER/projects/1 --query "status:Ready is:issue"
+```
+
+Copy an issue URL from the output into `import-issue`. `--query` uses GitHub's
+Projects filter syntax and requires a GitHub CLI version and host that support
+it. `--limit` defaults to 30 scanned items, and `--json` returns links and titles
+for scripting. [GitHub CLI reference](https://cli.github.com/manual/gh_project_item-list)
+
+## Verification profiles
+
+`task-harbor preflight --profile python` and `--profile typescript` preview
+commands without running them or creating configuration. `task-harbor setup
+--profile PROFILE` saves the selected recipe. `preflight --run-checks` runs
+the saved setup and verification in a disposable worktree at the current commit.
+
+- **Python** uses pytest when `pytest.ini`, `.pytest.ini`, or a pytest section
+  in `pyproject.toml` is present. Otherwise it discovers unittest tests under
+  `tests/` if present, or from the repository root. If `requirements.txt` or
+  `requirements-dev.txt` is present, the recipe installs from those files into
+  a virtual environment in the disposable worktree. Include pytest in the
+  requirements when using it. Without requirements, use a Python environment
+  with the project's test dependencies already available.
+- **TypeScript** uses `npm ci` with a committed npm lockfile and runs any
+  declared `test`, `typecheck`, and `lint` scripts. If none are available, it
+  uses `build` when declared. Keep generated outputs and `node_modules/`
+  ignored. Configure other package managers with explicit
+  commands. [npm ci documentation](https://docs.npmjs.com/cli/v11/commands/npm-ci/)
+
+Repeat `--check` to replace the profile's verification commands, or repeat
+`--setup-command` to replace its setup commands. Setup preserves the existing
+recipe when no profile or command changes are requested.
+
 ## Usage and spending
 
 Call counts persist across stops, retries, and resumes. Task limits apply to

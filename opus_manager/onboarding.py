@@ -7,13 +7,13 @@ import tempfile
 from dataclasses import asdict
 from pathlib import Path
 
-from .backlog import backlog_lock, parse_backlog, render_backlog, write_template
+from .backlog import backlog_lock, dependency_errors, parse_backlog, render_backlog, write_template
 from .config import Config
 from .evidence import change_evidence
 from .gitops import ensure_local_exclude, ensure_repo, git, head
 from .models import BacklogTask, ManagerState, TaskStatus
 from .offline import read_config
-from .preflight import suggestions
+from .preflight import project_recipe, suggestions
 from .reporting import review_summary, run_report, write_html
 from .state import atomic_write_json, atomic_write_text, save_state
 from .verification import run_checks
@@ -22,9 +22,9 @@ from .verification import run_checks
 def new_task(task_id, title, criteria) -> BacklogTask:
     if not isinstance(task_id, str) or not task_id or any(c not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-" for c in task_id):
         raise ValueError("Use a nonempty task ID containing letters, digits, hyphens, or underscores.")
-    if not isinstance(title, str) or not title.strip() or "\n" in title or "\r" in title:
+    if not isinstance(title, str) or not title.strip() or title.splitlines() != [title]:
         raise ValueError("Provide a one-line task title.")
-    if not criteria or any(not isinstance(c, str) or not c.strip() or "\n" in c or "\r" in c for c in criteria):
+    if not criteria or any(not isinstance(c, str) or not c.strip() or c.splitlines() != [c] for c in criteria):
         raise ValueError("Provide at least one observable, one-line acceptance criterion.")
     return BacklogTask(task_id, title.strip(), acceptance_criteria=[c.strip() for c in criteria], next_action="Plan the task")
 
@@ -35,21 +35,51 @@ def existing_tasks(path: Path):
     return parse_backlog(path)
 
 
-def append_task(path: Path, task: BacklogTask, *, repo: Path | None = None) -> None:
+def append_task(path: Path, task: BacklogTask, *, repo: Path | None = None) -> tuple[str, bool]:
+    return append_tasks(path, [task], repo=repo)[0]
+
+
+def append_tasks(path: Path, incoming: list[BacklogTask], *, repo: Path | None = None,
+                 source_aliases: dict[str, str] | None = None) -> list[tuple[str, bool]]:
     with backlog_lock(repo or path.parent):
-        _append_task_locked(path, task)
+        return append_tasks_locked(path, incoming, existing_tasks(path), source_aliases=source_aliases)
 
 
-def _append_task_locked(path: Path, task: BacklogTask) -> None:
+def append_tasks_locked(path: Path, incoming: list[BacklogTask], tasks: dict[str, BacklogTask], *,
+                        source_aliases: dict[str, str] | None = None) -> list[tuple[str, bool]]:
+    """Append one batch while the caller holds the backlog lock."""
+    sources = {}
+    for task in tasks.values():
+        if task.source_id:
+            sources.setdefault(task.source_id, task.task_id)
+    added = {}
+    results = []
+    for task in incoming:
+        duplicate = sources.get(task.source_id)
+        if not duplicate and source_aliases and task.source_id in source_aliases:
+            duplicate = sources.get(source_aliases[task.source_id])
+        if duplicate:
+            results.append((duplicate, False))
+            continue
+        if task.task_id in tasks or task.task_id in added:
+            raise ValueError(f"Task already exists: {task.task_id}")
+        added[task.task_id] = task
+        if task.source_id:
+            sources[task.source_id] = task.task_id
+        results.append((task.task_id, True))
+    if not added:
+        return results
+    if any(task.dependencies for task in added.values()):
+        if errors := dependency_errors({**tasks, **added}):
+            raise ValueError("Invalid prerequisites.\n" + "\n".join(errors))
     existing = path.read_text(encoding="utf-8") if path.exists() else "# Backlog\n"
-    if task.task_id in existing_tasks(path):
-        raise ValueError(f"Task already exists: {task.task_id}")
     with tempfile.TemporaryDirectory() as directory:
         rendered = Path(directory) / "task.md"
-        render_backlog(rendered, {task.task_id: task})
+        render_backlog(rendered, added)
         block = "## " + rendered.read_text(encoding="utf-8").split("## ", 1)[1]
     path.parent.mkdir(parents=True, exist_ok=True)
     atomic_write_text(path, existing.rstrip() + "\n\n" + block)
+    return results
 
 
 def next_task_id(path: Path) -> str:
@@ -87,7 +117,7 @@ def add_task(repo: Path, args) -> int:
     return 0
 
 
-def setup(repo: Path, args, *, interactive: bool | None = None) -> int:
+def setup(repo: Path, args, *, interactive: bool | None = None, empty_backlog: bool = False, emit=print) -> int:
     ensure_repo(repo)
     cfg = read_config(repo)  # Reading an existing configuration must not migrate it yet.
     path = repo / ".manager/config.json"
@@ -108,20 +138,29 @@ def setup(repo: Path, args, *, interactive: bool | None = None) -> int:
     # Do not silently carry a Claude model into a Codex configuration.
     model_default = cfg.model if provider == cfg.provider else None
     model = choose(args.model, "Model available in your account", model_default)
-    commands = args.check or cfg.verification_commands
+    profile = getattr(args, "profile", None)
+    recipe = project_recipe(repo, profile) if profile else None
+    commands = args.check or (recipe.verification_commands if recipe else cfg.verification_commands)
     if not commands:
         hints = suggestions(repo)
         if hints:
-            print("Detected commands (not executed): " + ", ".join(hints))
+            emit("Detected commands (not executed): " + ", ".join(hints))
         commands = [choose(None, "Test/check command")]
     if not all(isinstance(c, str) and c.strip() for c in commands):
         raise ValueError("At least one nonempty verification command is required.")
     limit = args.max_agent_calls
-    if limit is None:
+    if limit is None and not getattr(args, "allow_unlimited", False):
         limit = int(choose(None, "Maximum agent calls per run", cfg.max_agent_calls or 20))
     values = asdict(cfg)
     values.update(provider=provider, model=model, verification_commands=commands,
                   require_verification=True, max_agent_calls=limit)
+    if recipe:
+        values.update(setup_commands=recipe.setup_commands,
+                      required_executables=list(dict.fromkeys([*cfg.required_executables, *recipe.required_executables])))
+    if getattr(args, "setup_command", None) is not None:
+        values["setup_commands"] = args.setup_command
+    if getattr(args, "agent_executable", None):
+        values[f"{provider}_bin"] = args.agent_executable
     if provider != cfg.provider:
         values.update(effort="medium", max_run_cost_usd=None, max_call_cost_usd=None)
     configured = Config(**values)  # Validate everything before writing anything.
@@ -138,15 +177,20 @@ def setup(repo: Path, args, *, interactive: bool | None = None) -> int:
         append_task(backlog, task, repo=repo)
     elif not backlog.exists():
         backlog.parent.mkdir(parents=True, exist_ok=True)
-        write_template(backlog)
+        if empty_backlog:
+            with backlog_lock(repo):
+                if not backlog.exists():
+                    render_backlog(backlog, {})
+        else:
+            write_template(backlog)
     atomic_write_json(path, {**existing, **asdict(configured)})
-    print(f"Saved {path}. Required checks: {len(commands)}. Run call limit: {limit}.")
-    print("Harbor's local files are excluded through Git's local info/exclude; .gitignore was not changed.")
-    print(f"1. Review {task.task_id} in {configured.backlog_file}." if task else "1. Run task-harbor add-task to enter a task and acceptance criteria.")
-    print("2. Run task-harbor check and resolve errors. Authentication is not tested.")
-    print("3. Commit your project changes, then run task-harbor preflight --run-checks.")
-    print("4. Run task-harbor manage when ready to use your provider account.")
-    print("No model calls or verification commands were executed. Call limits are not token or dollar limits.")
+    emit(f"Saved {path}. Required checks: {len(commands)}. Run call limit: {limit}.")
+    emit("Harbor's local files are excluded through Git's local info/exclude; .gitignore was not changed.")
+    emit(f"1. Review {task.task_id} in {configured.backlog_file}." if task else "1. Run task-harbor add-task to enter a task and acceptance criteria.")
+    emit("2. Run task-harbor check and resolve errors. Authentication is not tested.")
+    emit("3. Commit your project changes, then run task-harbor preflight --run-checks.")
+    emit("4. Run task-harbor manage when ready to use your provider account.")
+    emit("No model calls or verification commands were executed. Call limits are not token or dollar limits.")
     return 0
 
 

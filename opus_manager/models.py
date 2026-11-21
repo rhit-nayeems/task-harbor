@@ -37,6 +37,16 @@ PRIORITY_ORDER = {
 }
 
 
+@dataclass(frozen=True)
+class IssueReference:
+    source_id: str
+    task_prefix: str
+    title: str
+    url: str
+    description: str = ""
+    acceptance: str = ""
+
+
 @dataclass
 class BacklogTask:
     task_id: str
@@ -61,10 +71,20 @@ class BacklogTask:
     last_error: str | None = None
     completed_commit: str | None = None
     metadata: dict[str, Any] = field(default_factory=dict)
+    source_id: str | None = None
+    source_url: str | None = None
+    description: str | None = None
+    source_label: str | None = None
+    roadmap_baseline: dict[str, str] | None = None
 
     @property
     def blocked(self) -> bool:
         return bool(self.blocked_reason)
+
+    @property
+    def attempt_tag(self) -> str:
+        revision = self.metadata.get("review_revision")
+        return f"r{revision['number']}-g{self.generation}" if revision else f"g{self.generation}"
 
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)
@@ -97,6 +117,18 @@ class ManagerState:
     stop_reason: str | None = None
     schema_version: int = 3
     provider: str = "claude"
+    delegated_task: str | None = None
+    draft_pr_base: str | None = None
+    draft_pr_remote: str = "origin"
+    draft_pr_repository: str | None = None
+    draft_pr_ready: bool = False
+    draft_pr_url: str | None = None
+    draft_pr_error: str | None = None
+    draft_pr_head: str | None = None
+    draft_pr_checkpoint: str | None = None
+    draft_pr_update_pending: bool = False
+    human_takeover: dict[str, str] | None = None
+    agent_override: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)

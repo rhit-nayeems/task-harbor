@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from opus_manager.cli import main
 from opus_manager.gitops import git
 from opus_manager.reporting import review_summary, run_report
+from opus_manager.state import load_state, save_state
 from test_orchestrator_integration import init_repo
 
 
@@ -60,6 +61,43 @@ def test_summary_does_not_treat_missing_checks_or_old_feedback_as_verified():
     text = "\n".join(review_summary(task, [{"task": "T-1", "checkpoint": "old", "outcome": "accepted"}]))
     assert "NOT VERIFIED" in text and "no executed checks" in text
     assert "missing or does not match" in text and "pending for this checkpoint" in text
+
+
+def test_draft_pr_exports_demo_evidence_and_rejects_stale_checkpoint(tmp_path, capsys):
+    repo = tmp_path / "demo"
+    assert main(["demo", "--output", str(repo)]) == 0
+    run = repo / ".manager/runs/demo-001"
+    state_path = run / "state.json"
+    state = load_state(state_path)
+    task = state.tasks["BUG-001"]
+    task.source_url = "https://github.com/example/project/issues/42"
+    task.title = "Handle <img> and @reviewers"
+    save_state(state_path, state)
+
+    output = tmp_path / "pr.md"
+    command = ["--repo", str(repo), "draft-pr", "--run-id", "demo-001", "--task", "BUG-001"]
+    assert main([*command, "--output", str(output)]) == 0
+    body = output.read_text(encoding="utf-8")
+    assert task.source_url in body
+    assert "&lt;img&gt; and &#64;reviewers" in body
+    assert task.checkpoint_commit in body
+    assert "deterministic checks only" in body
+    assert "search.py" in body and "(PASS)" in body
+    assert "Before" in body and "(exit 1)" in body
+    assert "At checkpoint" in body and "(exit 0)" in body
+    assert "Human review for this checkpoint is pending." in body
+
+    evidence_path = run / "qa.json"
+    evidence = json.loads(evidence_path.read_text(encoding="utf-8"))
+    evidence["reproduction"]["before"] = None
+    evidence_path.write_text(json.dumps(evidence), encoding="utf-8")
+    assert main(command) == 0
+
+    task.checkpoint_commit = "0" * 40
+    save_state(state_path, state)
+    assert main([*command, "--output", str(output)]) == 2
+    assert "requires a completed task with evidence for its saved checkpoint" in capsys.readouterr().err
+    assert output.read_text(encoding="utf-8") == body
 
 
 def test_interactive_setup_records_choices_without_executing_checks(tmp_path, monkeypatch):
