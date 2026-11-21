@@ -37,6 +37,20 @@ An OS-held per-run lock prevents two manager processes from advancing the same s
 
 Operational blocks such as repeated QA generations and integration conflicts are distinct from derived dependency/acceptance blocks. Recomputing dependencies cannot accidentally erase a human-escalation condition.
 
+Recovery depends on typed task fields rather than a free-form dictionary:
+`resume_mode`, `blocked_kind`, `review_revision`, `implementation_base`, the
+handoff commits and packet, the failure signature, and the counted QA commit.
+They are listed in `RUN_FIELDS` and reset when a new run starts. Run files saved
+by earlier versions, which kept these values under `metadata`, load into the same
+fields.
+
+## Shared prompt prefix
+
+The run stores one snapshot of the operator's project memory. Every agent call
+in the run starts with that same block, followed by the role prompt and the task,
+so providers can reuse their prompt cache instead of reprocessing the memory on
+each call. Recalled lessons are chosen per task and follow the shared block.
+
 ## Review cadence
 
 Cumulative review is opt-in. `qa_passes_since_review` is durable state. When `qa_passes_per_code_review` is set and reached, the reviewer examines the cumulative integration-branch diff since `last_review_commit`. Blocking findings go through a separate review-fix → QA recheck → re-review loop before the checkpoint advances.
@@ -68,8 +82,7 @@ A hard crash can leave child processes alive. Stop them before resuming.
 
 `providers.py` selects Claude Code or Codex using `Config.provider`. Both adapters
 return `AgentResult` with response text, a resumable session ID, and normalized
-usage metadata. `ClaudeResult` and the orchestrator's `claude` property remain
-compatibility aliases. New code uses `agent`.
+usage metadata.
 
 Codex JSONL must include a thread, final message, and completed turn. Error,
 failed-turn, mismatched-session, malformed, and incomplete responses fail closed.

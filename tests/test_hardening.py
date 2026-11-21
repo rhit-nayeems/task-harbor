@@ -101,10 +101,10 @@ def test_resume_does_not_mutate_state_before_lock(tmp_path):
 
 def test_repair_recovery_keeps_intent(tmp_path):
     task = BacklogTask("T", "Task", status=TaskStatus.IMPLEMENTING,
-                       metadata={"resume_mode": "repair"})
+                       resume_mode="repair")
     manager = make_manager(tmp_path, {"T": task})
     manager._recover_interrupted_tasks()
-    assert task.metadata["resume_mode"] == "repair"
+    assert task.resume_mode == "repair"
 
 
 def test_restart_limit_applies_before_any_call(tmp_path):
@@ -160,7 +160,7 @@ def test_optional_final_review_and_reports(tmp_path):
 
 def test_cli_stop_report_retry_and_cleanup_lock(tmp_path):
     manager = make_manager(tmp_path, {"T": BacklogTask("T", "Task", status=TaskStatus.UNPLANNED,
-        blocked_reason="generation limit", metadata={"blocked_kind": "qa_generation_limit"})})
+        blocked_reason="generation limit", blocked_kind="qa_generation_limit")})
     manager._persist()
     prefix = ["--repo", str(manager.repo)]
     assert main(prefix + ["stop", "--run-id", "recovery"]) == 0

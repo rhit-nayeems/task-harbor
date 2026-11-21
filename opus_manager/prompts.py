@@ -14,15 +14,13 @@ def task_context(t: BacklogTask) -> str:
         "acceptance_criteria": t.acceptance_criteria,
         "acceptance_ids": {f"AC-{i+1}": text for i, text in enumerate(t.acceptance_criteria)},
         "next_action": t.next_action,
-        "task_agreement": t.metadata.get("contract", {}),
+        "task_agreement": t.contract,
     }
     if t.description:
         context["description"] = t.description
-    if revision := t.metadata.get("review_revision"):
+    if revision := t.review_revision:
         context["requested_revision"] = {"previous_checkpoint": revision["checkpoint"], "review_notes": revision["note"]}
-    if memory := t.metadata.get("project_memory"):
-        context["project_memory"] = memory
-    if lessons := t.metadata.get("recalled_lessons"):
+    if lessons := t.recalled_lessons:
         context["earlier_lessons"] = {
             "guidance": "Use as background and verify against the current repository and task agreement.",
             "lessons": [{"title": lesson["title"], "text": lesson["text"], "source": lesson["source"]} for lesson in lessons],
@@ -89,7 +87,7 @@ def qa(t: BacklogTask, verification_commands: list[str]) -> str:
         '\nVerify the requested revision against the previous checkpoint as well as the original criteria. '
         'Include "revision": {"status":"PASS"|"FAIL"|"UNVERIFIED", "evidence":"specific evidence"} '
         'in the JSON response. A passing verdict requires evidence that addresses the review notes.\n'
-        if t.metadata.get("review_revision") else ""
+        if t.review_revision else ""
     )
     return f"""You are an independent QA agent. You did not implement this task and do not inherit the implementer's reasoning. You have not seen the implementer's plan. Inspect the current disposable verification worktree and determine whether the delivered code satisfies the task and its acceptance criteria.
 
@@ -115,7 +113,7 @@ PASS only when every acceptance ID appears exactly once with specific evidence.
 
 
 def fresh_implementer(t: BacklogTask, restart_packet: str) -> str:
-    revision = t.metadata.get("review_revision")
+    revision = t.review_revision
     review_notes = f"\nRequested review changes: {json.dumps(revision['note'])}\n" if revision else ""
     return f"""You are a fresh implementer taking over after a previous implementation repeatedly failed QA. You have deliberately NOT been given the previous implementer's conversation, plan, or solution strategy.
 

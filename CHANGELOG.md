@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Store project memory once per run and start every agent call with the same memory block, so providers can reuse their prompt cache. Tasks no longer carry a copy of the memory.
+- Replace the free-form task `metadata` dictionary with typed fields for the task agreement, recovery mode, block reason, revision, handoff, and failure tracking. Run files saved by earlier versions still load.
 - Plan and implement each task in one agent session. Remove the parallel planners, the plan-review agent, plan rework, and plan re-review after other tasks merge. A task now typically takes two model calls: the implementer and independent QA. The implementer's plan and acceptance mapping are saved under `plans/`.
 - The implementer can return questions instead of editing when a material decision is missing; the task is blocked until the questions are answered, and the next session receives the answers.
 - QA no longer receives the implementer's plan, and a clean restart after repeated failures is one fresh session with an evidence packet instead of separate classify, diagnose, and restart calls.

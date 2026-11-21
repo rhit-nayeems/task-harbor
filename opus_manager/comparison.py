@@ -97,12 +97,12 @@ def compare(manifest: Path, output: Path, *, live=False, repetitions=1) -> dict:
                 value = git(source, "config", "--get", key).stdout
                 git(repo, "config", key, value)
             task = BacklogTask(task_id, task_spec["title"], acceptance_criteria=task_spec["acceptance_criteria"])
-            task.metadata["contract"] = task_spec.get("contract", {})
+            task.contract = task_spec.get("contract", {})
             render_backlog(repo / cfg.backlog_file, {task_id: task})
             git(repo, "add", "--", cfg.backlog_file)
             git(repo, "commit", "--allow-empty", "-m", "Prepare comparison task")
             ensure_local_exclude(repo, cfg.manager_dir)
-            atomic_write_json(repo / cfg.manager_dir / "contracts.json", {task_id: task.metadata["contract"]})
+            atomic_write_json(repo / cfg.manager_dir / "contracts.json", {task_id: task.contract})
             row["baseline"] = baseline(repo, cfg, spec["commit"])
             env = remote_block_env(trial / "hooks")
             if row["baseline"]["status"] == "ENVIRONMENT_BLOCKED":
@@ -127,7 +127,7 @@ def compare(manifest: Path, output: Path, *, live=False, repetitions=1) -> dict:
                 # It receives the task and approved checks, not the independent grader.
                 prompt = "Implement this task, inspect the repository, run the approved checks, and repair failures. Do not push or publish.\n" + json.dumps({
                     "title": task.title, "acceptance_criteria": task.acceptance_criteria,
-                    "contract": task.metadata["contract"], "verification_commands": cfg.verification_commands}, indent=2)
+                    "contract": task.contract, "verification_commands": cfg.verification_commands}, indent=2)
                 kwargs = {"cwd": repo, "role": "implementer", "max_turns": cfg.max_turns_implementer, "env": env}
                 if cfg.provider == "claude" and cap is not None:
                     kwargs["budget_usd"] = cap

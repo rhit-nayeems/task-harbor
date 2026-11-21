@@ -43,9 +43,9 @@ def _packet_context(manager: Orchestrator, task: BacklogTask, path: Path) -> dic
         "task": task.task_id, "branch": task.branch_name, "worktree": str(path),
         "title": task.title, "description": task.description, "source_id": task.source_id, "source_url": task.source_url,
         "acceptance_criteria": task.acceptance_criteria, "plan": manager._task_plan(task),
-        "contract": task.metadata.get("contract", {}),
-        "project_memory": task.metadata.get("project_memory"),
-        "recalled_lessons": task.metadata.get("recalled_lessons", []),
+        "contract": task.contract,
+        "project_memory": manager.state.project_memory,
+        "recalled_lessons": task.recalled_lessons,
         "status": task.status.value, "previous_owner": task.owner,
         "previous_checkpoint": task.checkpoint_commit, "qa_evidence": task.last_qa_path,
         "blocked_reason": task.blocked_reason, "stop_reason": manager.state.stop_reason,
@@ -110,8 +110,8 @@ def hand_back(manager: Orchestrator, task: BacklogTask) -> str:
     commit = checkpoint(path, f"manager checkpoint: {task.task_id} human handback")
     if git(path, "status", "--porcelain", "-z").stdout:
         raise ValueError("The task worktree still has changes after checkpointing")
-    verify = commit != (task.checkpoint_commit or task.metadata.get("implementation_base", start))
-    task.metadata["handoff_commit"] = commit
+    verify = commit != (task.checkpoint_commit or (task.implementation_base or start))
+    task.handoff_commit = commit
     if verify:
         task.checkpoint_commit = commit
         task.status = TaskStatus.READY
@@ -121,12 +121,12 @@ def hand_back(manager: Orchestrator, task: BacklogTask) -> str:
         task.last_error = None
         task.implementer_session_id = None
         task.qa_failures = 0
-        if task.metadata.get("blocked_kind") in {"no_progress", "qa_generation_limit"}:
+        if task.blocked_kind in {"no_progress", "qa_generation_limit"}:
             task.blocked_reason = None
-            task.metadata.pop("blocked_kind")
-        for key in ("failure_signature", "identical_failures"):
-            task.metadata.pop(key, None)
-        task.metadata["resume_mode"] = "qa"
+            task.blocked_kind = None
+        task.failure_signature = None
+        task.identical_failures = 0
+        task.resume_mode = "qa"
     state.human_takeover = None
     state.stop_reason = f"{task.task_id} handed back; resume to continue"
     manager._event("HUMAN_HANDBACK", task_id=task.task_id, commit=commit,
@@ -135,12 +135,12 @@ def hand_back(manager: Orchestrator, task: BacklogTask) -> str:
 
 
 def handoff_commit(task: BacklogTask) -> str | None:
-    return task.metadata.get("handoff_commit") or task.metadata.get("human_handback_commit")
+    return task.handoff_commit or task.human_handback_commit
 
 
 def release_handoff_checkout(task: BacklogTask) -> None:
-    task.metadata.pop("handoff_commit", None)
-    task.metadata.pop("human_handback_commit", None)
+    task.handoff_commit = None
+    task.human_handback_commit = None
 
 
 def verify_handoff_checkout(manager: Orchestrator, task: BacklogTask) -> None:
@@ -168,7 +168,7 @@ def switch_agent(manager: Orchestrator, *, provider: str, model: str, effort: st
     path = _handoff_worktree(manager, task)
     _require_stable_index(path)
     commit = head(path)
-    expected = handoff_commit(task) or task.checkpoint_commit or task.metadata.get("implementation_base")
+    expected = handoff_commit(task) or task.checkpoint_commit or task.implementation_base
     if git(path, "status", "--porcelain", "-z").stdout or (expected and expected != commit):
         raise ValueError("Agent transfer requires the saved checkpoint in a clean worktree. Use takeover and handback to save edits first.")
     packet = manager.paths.logs_dir / f"agent-handoff-{state.event_seq + 1}.json"
@@ -186,12 +186,12 @@ def switch_agent(manager: Orchestrator, *, provider: str, model: str, effort: st
     state.provider = config.provider
     state.agent_override = config.run_agent_settings()
     task.implementer_session_id = None
-    task.metadata["handoff_commit"] = commit
-    task.metadata["agent_handoff_packet"] = str(packet)
-    if task.status == TaskStatus.QA_PASSED or task.metadata.get("resume_mode") == "merge":
+    task.handoff_commit = commit
+    task.agent_handoff_packet = str(packet)
+    if task.status == TaskStatus.QA_PASSED or task.resume_mode == "merge":
         task.status = TaskStatus.READY
         task.owner = None
-        task.metadata["resume_mode"] = "qa"
+        task.resume_mode = "qa"
         task.next_action = "Verify the saved checkpoint with the new provider"
     state.stop_reason = f"{config.provider} selected for {task.task_id}. Resume to continue."
     manager._event("AGENT_HANDOFF", task_id=task.task_id, checkpoint=commit, packet=str(packet),
@@ -200,7 +200,7 @@ def switch_agent(manager: Orchestrator, *, provider: str, model: str, effort: st
 
 
 def agent_handoff_context(task: BacklogTask, limit: int) -> str:
-    path = task.metadata.get("agent_handoff_packet")
+    path = task.agent_handoff_packet
     if not path:
         return ""
     packet = json.loads(Path(path).read_text(encoding="utf-8"))

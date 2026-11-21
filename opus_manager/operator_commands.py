@@ -53,8 +53,8 @@ def run_operator_command(args, repo, cfg):
         return 0
     if args.command == "questions":
         state = load_state(run_dir / "state.json")
-        print(json.dumps({t.task_id: unanswered(t.metadata.get("contract", {})) for t in state.tasks.values()
-                          if unanswered(t.metadata.get("contract", {}))}, indent=2))
+        print(json.dumps({t.task_id: unanswered(t.contract) for t in state.tasks.values()
+                          if unanswered(t.contract)}, indent=2))
         return 0
     manager = Orchestrator.resume(repo, cfg, args.run_id)
     manager._acquire_run_lock()
@@ -77,15 +77,15 @@ def run_operator_command(args, repo, cfg):
             commit = hand_back(manager, task)
             print(f"Returned {task.task_id} at {commit}. Resume the run to continue.")
         elif args.command == "answer":
-            contract = task.metadata.get("contract", {})
+            contract = task.contract
             if args.question not in contract.get("questions", {}) or not args.text.strip():
                 raise ValueError("Supply a known question ID and a nonempty answer")
             if args.expected_question is not None and unanswered(contract).get(args.question) != args.expected_question:
                 raise ValueError("The question changed or was answered. Refresh the ticket before replying.")
             contract.setdefault("answers", {})[args.question] = args.text
-            if not unanswered(contract) and task.metadata.get("blocked_kind") == "clarification":
+            if not unanswered(contract) and task.blocked_kind == "clarification":
                 task.blocked_reason = None
-                task.metadata.pop("blocked_kind", None)
+                task.blocked_kind = None
             manager._event("OPERATOR_ANSWER", task_id=args.task, question_id=args.question)
             manager._sync_backlog()
             print("Answer saved. Resume the run to continue.")

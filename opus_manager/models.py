@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, field, fields
+from dataclasses import MISSING, asdict, dataclass, field, fields
 from enum import StrEnum
 from typing import Any
 
@@ -69,12 +69,27 @@ class BacklogTask:
     generation: int = 0
     last_error: str | None = None
     completed_commit: str | None = None
-    metadata: dict[str, Any] = field(default_factory=dict)
     source_id: str | None = None
     source_url: str | None = None
     description: str | None = None
     source_label: str | None = None
     roadmap_baseline: dict[str, str] | None = None
+    # Operator task agreement: risk, allowed paths, checks, questions, and answers.
+    contract: dict[str, Any] = field(default_factory=dict)
+    # Run state below is reset when a new run starts; see RUN_FIELDS.
+    blocked_kind: str | None = None  # dependency, acceptance, clarification, no_progress, qa_generation_limit, ...
+    resume_mode: str | None = None  # implementation, repair, qa, merge, fresh
+    review_revision: dict[str, Any] | None = None
+    implementation_base: str | None = None
+    reproduction_before: dict[str, Any] | None = None
+    restart_packet: str | None = None
+    agent_handoff_packet: str | None = None
+    handoff_commit: str | None = None
+    human_handback_commit: str | None = None
+    failure_signature: str | None = None
+    identical_failures: int = 0
+    counted_qa_commit: str | None = None
+    recalled_lessons: list[dict[str, Any]] = field(default_factory=list)
 
     @property
     def blocked(self) -> bool:
@@ -82,8 +97,12 @@ class BacklogTask:
 
     @property
     def attempt_tag(self) -> str:
-        revision = self.metadata.get("review_revision")
+        revision = self.review_revision
         return f"r{revision['number']}-g{self.generation}" if revision else f"g{self.generation}"
+
+    def reset_run_state(self) -> None:
+        for name in RUN_FIELDS:
+            setattr(self, name, _default(name))
 
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)
@@ -93,8 +112,11 @@ class BacklogTask:
 
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> "BacklogTask":
+        names = {f.name for f in fields(cls)}
+        # Runs saved before typed run state kept these values in a free-form metadata dict.
+        legacy = {key: value for key, value in (d.get("metadata") or {}).items() if key in names}
         # Ignore fields from older versions, such as plan_reworks.
-        x = {key: value for key, value in d.items() if key in {f.name for f in fields(cls)}}
+        x = {**legacy, **{key: value for key, value in d.items() if key in names}}
         x["priority"] = Priority(x.get("priority", Priority.CORE))
         x["status"] = TaskStatus(x.get("status", TaskStatus.UNPLANNED))
         return cls(**x)
@@ -128,6 +150,8 @@ class ManagerState:
     draft_pr_update_pending: bool = False
     human_takeover: dict[str, str] | None = None
     agent_override: dict[str, Any] | None = None
+    # Snapshot of the operator's project memory for this run, shared by every agent call.
+    project_memory: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)
@@ -138,5 +162,20 @@ class ManagerState:
     def from_dict(cls, d: dict[str, Any]) -> "ManagerState":
         # Ignore fields from older versions, such as active_planners.
         x = {key: value for key, value in d.items() if key in {f.name for f in fields(cls)}}
-        x["tasks"] = {k: BacklogTask.from_dict(v) for k, v in x.get("tasks", {}).items()}
+        tasks = x.get("tasks", {})
+        if x.get("project_memory") is None:
+            # Older runs copied the memory into each task's metadata.
+            x["project_memory"] = next(((v.get("metadata") or {}).get("project_memory") for v in tasks.values()
+                                        if (v.get("metadata") or {}).get("project_memory")), None)
+        x["tasks"] = {k: BacklogTask.from_dict(v) for k, v in tasks.items()}
         return cls(**x)
+
+
+RUN_FIELDS = ("blocked_kind", "resume_mode", "review_revision", "implementation_base", "reproduction_before",
+              "restart_packet", "agent_handoff_packet", "handoff_commit", "human_handback_commit",
+              "failure_signature", "identical_failures", "counted_qa_commit", "recalled_lessons")
+
+
+def _default(name: str) -> Any:
+    spec = BacklogTask.__dataclass_fields__[name]
+    return spec.default_factory() if spec.default_factory is not MISSING else spec.default

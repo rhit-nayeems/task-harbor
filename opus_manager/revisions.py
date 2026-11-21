@@ -56,14 +56,15 @@ def prepare_revision(manager: Orchestrator, task: BacklogTask, checkpoint: str, 
         state.draft_pr_update_pending = True
         state.draft_pr_ready = False
         state.draft_pr_error = None
-    previous = task.metadata.get("review_revision", {})
+    previous = (task.review_revision or {})
     revision = {"number": previous.get("number", 0) + 1, "checkpoint": checkpoint,
                 "review_time": review_time, "note": review["note"], "evidence": task.last_qa_path}
-    task.metadata.setdefault("implementation_base", evidence.get("changes", {}).get("base_commit") or state.base_commit)
-    task.metadata["review_revision"] = revision
-    for key in ("resume_mode", "failure_signature", "identical_failures", "counted_qa_commit", "restart_packet",
-                "agent_handoff_packet", "blocked_kind"):
-        task.metadata.pop(key, None)
+    if task.implementation_base is None:
+        task.implementation_base = evidence.get("changes", {}).get("base_commit") or state.base_commit
+    task.review_revision = revision
+    task.resume_mode = task.failure_signature = task.counted_qa_commit = None
+    task.restart_packet = task.agent_handoff_packet = task.blocked_kind = None
+    task.identical_failures = 0
     release_handoff_checkout(task)
     task.status = TaskStatus.READY
     task.next_action = "Address the requested review changes"

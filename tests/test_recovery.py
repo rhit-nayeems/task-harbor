@@ -70,10 +70,10 @@ def test_resume_recovers_inflight_states_to_idempotent_work(tmp_path: Path):
     manager._recover_interrupted_tasks()
 
     assert tasks["PLAN"].status == TaskStatus.UNPLANNED
-    assert tasks["IMPL"].metadata["resume_mode"] == "implementation"
-    assert tasks["QA"].metadata["resume_mode"] == "qa"
-    assert tasks["FAIL"].metadata["resume_mode"] == "repair"
-    assert tasks["PASS"].metadata["resume_mode"] == "merge"
+    assert tasks["IMPL"].resume_mode == "implementation"
+    assert tasks["QA"].resume_mode == "qa"
+    assert tasks["FAIL"].resume_mode == "repair"
+    assert tasks["PASS"].resume_mode == "merge"
     assert all(t.status in {TaskStatus.UNPLANNED, TaskStatus.READY} for t in tasks.values())
 
 
@@ -81,14 +81,14 @@ def test_operational_block_survives_dependency_refresh(tmp_path: Path):
     task = BacklogTask(
         "T", "Task", acceptance_criteria=["works"],
         blocked_reason="Plan rework limit reached; manager intervention required",
-        metadata={"blocked_kind": "plan_rework_limit"},
+        blocked_kind="plan_rework_limit",
     )
     manager = make_manager(tmp_path, {"T": task})
 
     manager._refresh_blocking()
 
     assert task.blocked_reason == "Plan rework limit reached; manager intervention required"
-    assert task.metadata["blocked_kind"] == "plan_rework_limit"
+    assert task.blocked_kind == "plan_rework_limit"
 
 
 def test_qa_pass_counter_is_idempotent_per_checkpoint(tmp_path: Path):

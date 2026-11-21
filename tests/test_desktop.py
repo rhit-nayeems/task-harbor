@@ -95,7 +95,8 @@ def test_workspace_saves_answers_only_for_current_open_questions(tmp_path):
     task.status = TaskStatus.PLAN_REVIEW
     task.blocked_reason = "Clarification required"
     question = "Keep the first word for nonempty input?"
-    task.metadata.update(contract={"questions": {"Q-1": question}}, blocked_kind="clarification")
+    task.contract = {"questions": {"Q-1": question}}
+    task.blocked_kind = "clarification"
     save_state(path, state)
     workspace = Workspace(project)
     assert workspace.snapshot(task.task_id)["detail"]["questions"] == {"Q-1": question}

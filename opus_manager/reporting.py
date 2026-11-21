@@ -180,10 +180,10 @@ def run_report(run_dir: Path) -> dict:
                        "dependencies": t.dependencies, "blocked_reason": t.blocked_reason,
                        "next_action": t.next_action, "generation": t.generation,
                        "checkpoint": t.checkpoint_commit,
-                       "review_revision": t.metadata.get("review_revision"),
+                       "review_revision": t.review_revision,
                        "acceptance_criteria": t.acceptance_criteria,
                        "source_id": t.source_id, "source_url": t.source_url,
-                       "contract": t.metadata.get("contract", {}),
+                       "contract": t.contract,
                        "evidence": task_evidence(run_dir, t),
                        "usage": summarize({"calls": [c for c in usage["calls"] if c.get("task") == t.task_id]})}
                       for t in state.tasks.values()]}

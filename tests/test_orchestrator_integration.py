@@ -215,7 +215,7 @@ def test_switch_agent_resumes_repair(tmp_path: Path, monkeypatch, capsys):
     original.run()
     assert original.state.paused
     task = original.state.tasks["TASK-001"]
-    assert task.implementer_session_id and task.metadata["resume_mode"] == "repair"
+    assert task.implementer_session_id and task.resume_mode == "repair"
     worktree = Path(task.worktree_path)
     paused_commit = task.checkpoint_commit
     before = config_path.read_bytes()
@@ -235,7 +235,7 @@ def test_switch_agent_resumes_repair(tmp_path: Path, monkeypatch, capsys):
     switched = load_state(original.paths.state_file)
     switched_task = switched.tasks[task.task_id]
     assert switched.provider == "codex" and switched_task.implementer_session_id is None
-    packet = json.loads(Path(switched_task.metadata["agent_handoff_packet"]).read_text(encoding="utf-8"))
+    packet = json.loads(Path(switched_task.agent_handoff_packet).read_text(encoding="utf-8"))
     assert packet["version"] == 1 and packet["from_provider"] == "claude"
     assert packet["checkpoint"] == paused_commit
     assert packet["previous_verification"]["summary"] == "Missing retry handling"
@@ -433,3 +433,26 @@ def test_three_strike_clean_restart_uses_fresh_session(tmp_path: Path):
     packet = packets[0].read_text()
     assert "Clean restart packet" in packet
     assert "prior implementer's conversation" in packet
+
+
+def test_every_call_starts_with_the_same_project_memory_prefix(tmp_path: Path):
+    from opus_manager.memory import memory_revision, save_memory
+    repo = tmp_path / "repo"
+    init_repo(repo)
+    save_memory(repo, ".manager", "Return zero for empty counts.", memory_revision(""))
+    manager = Orchestrator.start(repo, Config())
+    prompts = []
+
+    class Recording(FakeClaude):
+        def run(self, prompt, **kwargs):
+            prompts.append(prompt)
+            return super().run(prompt[len(manager._shared_prefix()):], **kwargs)
+
+    manager.agent = Recording()
+    manager.run()
+    prefix = manager._shared_prefix()
+    assert "Return zero for empty counts." in prefix
+    assert len(prompts) == 6 and all(prompt.startswith(prefix) for prompt in prompts)
+    saved = json.loads(manager.paths.state_file.read_text(encoding="utf-8"))
+    assert saved["project_memory"] == "Return zero for empty counts."
+    assert all("project_memory" not in json.dumps(task) for task in saved["tasks"].values())

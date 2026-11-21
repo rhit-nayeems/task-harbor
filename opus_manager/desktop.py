@@ -304,8 +304,8 @@ class Workspace:
                     "claim": state.human_takeover, "integration_branch": state.integration_branch,
                     "contract": item["contract"],
                     "questions": unanswered(item["contract"]),
-                    "project_memory": task.metadata.get("project_memory"),
-                    "recalled_lessons": task.metadata.get("recalled_lessons", []),
+                    "project_memory": state.project_memory,
+                    "recalled_lessons": task.recalled_lessons,
                     "reviews": reviews[-12:], "current_review": current_review, "can_review": can_review,
                     "can_revise": bool(can_review and revision_available(state, task) and task.completed_commit
                                        and current_review.get("outcome") == "needs_changes"

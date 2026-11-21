@@ -309,7 +309,8 @@ issue using the signed-in GitHub CLI.
 
 Use **Project settings → Project memory** to save conventions and decisions for
 future runs. Delegation shows the exact text that agents will receive. Each run
-keeps that version of the memory through resume and agent handoff.
+keeps that version of the memory through resume and agent handoff, and every
+agent call in the run starts with it so providers can cache it.
 Use **Recall** to search saved run evidence and project lessons. After accepting
 a checkpoint, use **Save lesson** to capture a decision or technique with its
 source. Relevant lessons appear in future delegation briefs. Archiving a

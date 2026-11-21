@@ -69,7 +69,7 @@ def test_contract_question_answer_and_resume(tmp_path, capsys):
     resumed.agent = FakeClaude()
     resumed.run()
     assert resumed.state.tasks["TASK-001"].status == TaskStatus.COMPLETE
-    assert resumed.state.tasks["TASK-001"].metadata["contract"]["answers"]["Q-1"] == "UTF-8"
+    assert resumed.state.tasks["TASK-001"].contract["answers"]["Q-1"] == "UTF-8"
 
 
 def test_high_risk_agreement_evidence_and_reproduction(tmp_path):
@@ -139,7 +139,7 @@ def test_repeated_unchanged_failures_stop(tmp_path):
     manager.run()
     task = manager.state.tasks["TASK-001"]
     assert manager.state.paused
-    assert task.metadata["blocked_kind"] == "no_progress"
+    assert task.blocked_kind == "no_progress"
     assert task.generation == 0
 
 
@@ -226,10 +226,10 @@ def test_reviewer_questions_survive_restart_without_overwriting_answers(tmp_path
     manager.agent = AskingAgent()
     manager.run()
     asked = manager.state.tasks["TASK-001"]
-    assert asked.metadata["blocked_kind"] == "clarification" and asked.status == TaskStatus.UNPLANNED
+    assert asked.blocked_kind == "clarification" and asked.status == TaskStatus.UNPLANNED
     assert asked.implementer_session_id is None and len(manager.usage.read()["calls"]) == 1
     resumed = Orchestrator.resume(repo, Config(), manager.state.run_id)
-    contract = resumed.state.tasks["TASK-001"].metadata["contract"]
+    contract = resumed.state.tasks["TASK-001"].contract
     assert contract["questions"] == {"Q-2": "Existing question", "Q-1": "Which format?"}
     assert contract["answers"]["Q-2"] == "Existing answer"
     assert main(["--repo", str(repo), "answer", "--run-id", manager.state.run_id,

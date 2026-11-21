@@ -144,7 +144,8 @@ class Orchestrator:
             t.generation = 0
             t.checkpoint_commit = None
             t.last_qa_path = None
-            t.metadata = {}
+            t.contract = {}
+            t.reset_run_state()
 
         contracts = load_contracts(repo, config.manager_dir) if contract_snapshot is None else contract_snapshot
         for contract_task, contract in contracts.items():
@@ -152,19 +153,17 @@ class Orchestrator:
                 if task_snapshot is not None and contract_task in task_snapshot:
                     continue
                 raise ManagerError(f"Contract refers to unknown task: {contract_task}")
-            tasks[contract_task].metadata["contract"] = validate_contract(contract, len(tasks[contract_task].acceptance_criteria))
+            tasks[contract_task].contract = validate_contract(contract, len(tasks[contract_task].acceptance_criteria))
 
         memory = project_memory(repo, config.manager_dir) if memory_snapshot is None else memory_snapshot
         lessons = load_lessons(repo, config.manager_dir) if lesson_snapshot is None else []
         for task in tasks.values():
             if task.status == TaskStatus.COMPLETE:
                 continue
-            if memory:
-                task.metadata["project_memory"] = memory
             selected_lessons = (recall_lessons(task, lessons) if lesson_snapshot is None
                                 else lesson_snapshot.get(task.task_id, []))
             if selected_lessons:
-                task.metadata["recalled_lessons"] = selected_lessons
+                task.recalled_lessons = selected_lessons
 
         base_branch = current_branch(repo)
         base_commit = head(repo)
@@ -194,6 +193,7 @@ class Orchestrator:
             draft_pr_base=draft_pr_base,
             draft_pr_remote=draft_pr_remote,
             draft_pr_repository=draft_pr_repository,
+            project_memory=memory or None,
         )
         obj = cls(repo, config, run_id, state=state)
         obj._sync_backlog(commit_integration=True)
@@ -235,7 +235,7 @@ class Orchestrator:
             elif previous == TaskStatus.IMPLEMENTING:
                 t.status = TaskStatus.READY
                 t.owner = None
-                mode = t.metadata.get("resume_mode", "implementation")
+                mode = (t.resume_mode or "implementation")
                 t.next_action = "Resume implementation after interruption"
             elif previous == TaskStatus.QA:
                 t.status = TaskStatus.READY
@@ -253,7 +253,7 @@ class Orchestrator:
                 mode = "merge"
                 t.next_action = "Resume merge of QA-passed checkpoint"
             if mode:
-                t.metadata["resume_mode"] = mode
+                t.resume_mode = mode
             if t.status != previous:
                 recovered.append({"task_id": t.task_id, "from": previous.value, "to": t.status.value})
         if recovered:
@@ -299,6 +299,15 @@ class Orchestrator:
             if commit_integration:
                 checkpoint(integration, "manager: synchronize backlog state")
 
+    def _shared_prefix(self) -> str:
+        """Identical leading text for every call in a run, so providers can reuse their prompt cache."""
+        memory = self.state.project_memory if self.state else None
+        if not memory:
+            return ""
+        return ("# Project memory for this run\n"
+                "Conventions and decisions saved by the operator. Use them as background and verify them "
+                "against the repository and the task agreement.\n\n" + memory.strip() + "\n\n---\n\n")
+
     def _call(self, prompt: str, **kwargs: Any):
         task_match = re.search(r'Task:\s*\{\s*"id":\s*"([^"\n]+)"', prompt)
         if task_match is None:
@@ -307,7 +316,7 @@ class Orchestrator:
         if isinstance(self.agent, (ClaudeClient, CodexClient)):
             kwargs["budget_usd"] = cap
         try:
-            result = self.agent.run(prompt, **kwargs)
+            result = self.agent.run(self._shared_prefix() + prompt, **kwargs)
         except BaseException as exc:
             self.usage.finish(call_id, getattr(exc, "raw", None), type(exc).__name__)
             raise
@@ -475,23 +484,23 @@ class Orchestrator:
         for t in self.state.tasks.values():
             if t.status == TaskStatus.COMPLETE:
                 t.blocked_reason = None
-                t.metadata.pop("blocked_kind", None)
+                t.blocked_kind = None
                 continue
-            questions = unanswered(t.metadata.get("contract", {}))
+            questions = unanswered(t.contract)
             if questions:
                 t.blocked_reason = "Clarification required: " + ", ".join(questions)
-                t.metadata["blocked_kind"] = "clarification"
+                t.blocked_kind = "clarification"
                 continue
             missing = [d for d in t.dependencies if d not in complete]
             if missing:
                 t.blocked_reason = "Waiting for dependencies: " + ", ".join(missing)
-                t.metadata["blocked_kind"] = "dependency"
+                t.blocked_kind = "dependency"
             elif not t.acceptance_criteria:
                 t.blocked_reason = "Acceptance criteria are required before planning"
-                t.metadata["blocked_kind"] = "acceptance"
-            elif t.metadata.get("blocked_kind") in {"dependency", "acceptance", "clarification"}:
+                t.blocked_kind = "acceptance"
+            elif t.blocked_kind in {"dependency", "acceptance", "clarification"}:
                 t.blocked_reason = None
-                t.metadata.pop("blocked_kind", None)
+                t.blocked_kind = None
         self._persist()
 
     def _task_plan(self, t: BacklogTask) -> str:
@@ -518,7 +527,7 @@ class Orchestrator:
                 or not isinstance(questions, list) or not questions
                 or any(not isinstance(q, str) or not q.strip() for q in questions)):
             return False
-        stored = t.metadata.setdefault("contract", {}).setdefault("questions", {})
+        stored = t.contract.setdefault("questions", {})
         for question in questions:
             index = 1
             while f"Q-{index}" in stored:
@@ -528,8 +537,8 @@ class Orchestrator:
         t.owner = None
         t.implementer_session_id = None
         t.blocked_reason = "Implementer needs clarification; use questions and answer commands"
-        t.metadata["blocked_kind"] = "clarification"
-        t.metadata.pop("resume_mode", None)
+        t.blocked_kind = "clarification"
+        t.resume_mode = None
         self._event("CLARIFICATION_REQUESTED", task_id=t.task_id, questions=stored)
         self._sync_backlog()
         return True
@@ -541,7 +550,7 @@ class Orchestrator:
         safe_id = re.sub(r"[^A-Za-z0-9_.-]+", "-", t.task_id)
         branch = f"{self.config.task_branch_prefix}/{self.state.run_id}/{safe_id}-{t.attempt_tag}"
         path = self.paths.worktrees_root / "tasks" / f"{safe_id}-{t.attempt_tag}"
-        revision = t.metadata.get("review_revision")
+        revision = t.review_revision
         start = revision["checkpoint"] if revision else head(Path(self.state.integration_worktree))
         if branch_exists(self.repo, branch):
             worktree_add(self.repo, path, branch, branch, create_branch=False)
@@ -555,13 +564,14 @@ class Orchestrator:
         assert self.state is not None
         verify_handoff_checkout(self, t)
         worktree = self._prepare_task_worktree(t)
-        t.metadata.setdefault("implementation_base", head(worktree))
-        reproduction = t.metadata.get("contract", {}).get("reproduction_commands", [])
-        if reproduction and "reproduction_before" not in t.metadata:
-            t.metadata["reproduction_before"] = baseline(self.repo, replace(self.config, verification_commands=reproduction),
-                                                       t.metadata["implementation_base"], self.agent_env)
+        if t.implementation_base is None:
+            t.implementation_base = head(worktree)
+        reproduction = t.contract.get("reproduction_commands", [])
+        if reproduction and t.reproduction_before is None:
+            t.reproduction_before = baseline(self.repo, replace(self.config, verification_commands=reproduction),
+                                                       t.implementation_base, self.agent_env)
             self._persist()
-        resume_mode = str(t.metadata.get("resume_mode", "implementation"))
+        resume_mode = str((t.resume_mode or "implementation"))
         checkpoint_commit = t.checkpoint_commit
 
         if resume_mode == "merge" and checkpoint_commit:
@@ -584,7 +594,7 @@ class Orchestrator:
             if resume_mode == "repair" and t.qa_failures > self.config.max_fix_attempts_before_restart:
                 checkpoint_commit = self._clean_restart(t, worktree, self._last_qa_evidence(t))
                 t.checkpoint_commit = checkpoint_commit
-                t.metadata["resume_mode"] = "qa"
+                t.resume_mode = "qa"
                 self._persist()
                 return self._execute_task(t)
             if resume_mode == "repair":
@@ -608,7 +618,7 @@ class Orchestrator:
                     env=self.agent_env,
                 )
             else:
-                packet_path = t.metadata.get("restart_packet")
+                packet_path = t.restart_packet
                 fresh = resume_mode == "fresh" and packet_path
                 initial_prompt = fresh_implementer(t, Path(packet_path).read_text(encoding="utf-8")) if fresh else implement(t)
                 result = self._call(
@@ -626,7 +636,7 @@ class Orchestrator:
             self._guard_agent_changes(t, worktree)
             checkpoint_commit = checkpoint(worktree, f"manager checkpoint: {t.task_id} implementation g{t.generation}")
             t.checkpoint_commit = checkpoint_commit
-            t.metadata.pop("agent_handoff_packet", None)
+            t.agent_handoff_packet = None
             self._event("IMPLEMENTATION_CHECKPOINT", task_id=t.task_id, commit=checkpoint_commit, session=t.implementer_session_id)
 
         while True:
@@ -654,19 +664,19 @@ class Orchestrator:
             t.qa_failures += 1
             tree = git(worktree, "rev-parse", f"{checkpoint_commit}^{{tree}}").stdout
             signature = failure_signature(qa_result) + tree
-            prior = t.metadata.get("failure_signature")
-            t.metadata["identical_failures"] = t.metadata.get("identical_failures", 0) + 1 if prior == signature else 1
-            t.metadata["failure_signature"] = signature
-            if t.metadata["identical_failures"] >= self.config.repeated_failure_limit:
+            prior = t.failure_signature
+            t.identical_failures = t.identical_failures + 1 if prior == signature else 1
+            t.failure_signature = signature
+            if t.identical_failures >= self.config.repeated_failure_limit:
                 t.blocked_reason = "Repeated failure with no code changes; inspect evidence before retrying"
-                t.metadata["blocked_kind"] = "no_progress"
+                t.blocked_kind = "no_progress"
                 self._sync_backlog()
                 raise RunStopped(f"{t.task_id}: {t.blocked_reason}")
             evidence = json.dumps(qa_result, indent=2)
             self._event("QA_FAILED", task_id=t.task_id, verdict=verdict, failures=t.qa_failures)
             if t.qa_failures <= self.config.max_fix_attempts_before_restart:
                 t.status = TaskStatus.IMPLEMENTING
-                t.metadata["resume_mode"] = "repair"
+                t.resume_mode = "repair"
                 self._event("REPAIR_STARTED", task_id=t.task_id, attempt=t.qa_failures)
                 fix = self._call(
                     same_implementer_fix(t, evidence, t.qa_failures, plan=self._plan_for_new_session(t))
@@ -682,12 +692,12 @@ class Orchestrator:
                 self._guard_agent_changes(t, worktree)
                 checkpoint_commit = checkpoint(worktree, f"manager checkpoint: {t.task_id} repair {t.qa_failures}")
                 t.checkpoint_commit = checkpoint_commit
-                t.metadata.pop("agent_handoff_packet", None)
+                t.agent_handoff_packet = None
                 continue
 
             if t.generation + 1 >= self.config.max_fresh_implementer_generations:
                 t.blocked_reason = "Repeated QA failures exceeded fresh-implementer generation limit"
-                t.metadata["blocked_kind"] = "qa_generation_limit"
+                t.blocked_kind = "qa_generation_limit"
                 t.owner = None
                 self.state.paused = True
                 self.state.stop_reason = f"{t.task_id} requires human escalation after repeated clean restarts"
@@ -717,10 +727,10 @@ class Orchestrator:
 
     def _count_qa_pass(self, t: BacklogTask, commit: str) -> None:
         assert self.state is not None
-        if t.metadata.get("counted_qa_commit") == commit:
+        if t.counted_qa_commit == commit:
             return
         self.state.qa_passes_since_review += 1
-        t.metadata["counted_qa_commit"] = commit
+        t.counted_qa_commit = commit
         self._event("QA_PASS_COUNTED", task_id=t.task_id, commit=commit, pass_counter=self.state.qa_passes_since_review)
 
     def _guard_agent_changes(self, t: BacklogTask, worktree: Path) -> None:
@@ -736,7 +746,7 @@ class Orchestrator:
         qa_path = self.paths.worktrees_root / "qa" / f"{safe_id}-{int(time.time() * 1000)}"
         detached_worktree_add(self.repo, qa_path, commit)
         try:
-            t.metadata.pop("resume_mode", None)
+            t.resume_mode = None
             t.status = TaskStatus.QA
             t.owner = f"qa:{t.task_id}"
             t.checkpoint_commit = commit
@@ -744,7 +754,7 @@ class Orchestrator:
             self._event("QA_STARTED", task_id=t.task_id, commit=commit)
             verification = execute_checks(self.config, qa_path, self.agent_env)
             checks = list(verification["checks"])
-            contract = t.metadata.get("contract", {})
+            contract = t.contract
             mapped = {}
             reproduction_after = []
             if verification["status"] not in {"FAIL", "ENVIRONMENT_BLOCKED"}:
@@ -764,7 +774,7 @@ class Orchestrator:
             if self.config.require_verification and not checks:
                 raise RunStopped("Verification commands are required before spending QA calls")
             model_qa_ran = False
-            revision = t.metadata.get("review_revision")
+            revision = t.review_revision
             if failed:
                 obj = {"verdict": "FAIL", "summary": "Configured verification failed before model QA",
                        "failures": [c for c in checks if c["exit_code"] != 0 or c["timed_out"]]}
@@ -790,11 +800,11 @@ class Orchestrator:
                 model_qa_ran = True
             obj["harness_checks"] = checks
             obj["acceptance_checks"] = mapped
-            obj["reproduction"] = {"before": t.metadata.get("reproduction_before"), "after": reproduction_after}
+            obj["reproduction"] = {"before": t.reproduction_before, "after": reproduction_after}
             obj["environment"] = verification
             obj["verification_level"] = ("executed_checks_and_model" if checks else "model_only") if model_qa_ran else "deterministic_checks_only"
             obj["artifacts"] = collect_artifacts(self.config, qa_path, self.paths.run_dir / "artifacts")
-            changes = change_evidence(self.repo, t.metadata.get("implementation_base", t.plan_base_commit or self.state.base_commit), commit, self.config, contract)
+            changes = change_evidence(self.repo, (t.implementation_base or t.plan_base_commit or self.state.base_commit), commit, self.config, contract)
             obj["changes"] = changes
             if revision:
                 obj["revision_changes"] = change_evidence(self.repo, revision["checkpoint"], commit, self.config, contract)
@@ -866,7 +876,7 @@ class Orchestrator:
         assert self.state is not None
         if t.generation + 1 >= self.config.max_fresh_implementer_generations:
             t.blocked_reason = "Fresh-implementer generation limit reached"
-            t.metadata["blocked_kind"] = "qa_generation_limit"
+            t.blocked_kind = "qa_generation_limit"
             raise RunStopped(f"{t.task_id}: {t.blocked_reason}")
         packet = self._restart_packet(t, worktree, evidence)
         packet_path = self.paths.diagnostics_dir / f"{t.task_id}.{t.attempt_tag}.restart_packet.md"
@@ -878,8 +888,8 @@ class Orchestrator:
         t.implementer_session_id = None
         t.owner = f"implementer:{t.task_id}:g{t.generation}"
         t.status = TaskStatus.IMPLEMENTING
-        t.metadata["resume_mode"] = "fresh"
-        t.metadata["restart_packet"] = str(packet_path)
+        t.resume_mode = "fresh"
+        t.restart_packet = str(packet_path)
         self._event("FRESH_IMPLEMENTER_STARTING", task_id=t.task_id, generation=t.generation)
         # Keep code as evidence, but retire the previous conversation.
         result = self._call(
@@ -908,7 +918,7 @@ class Orchestrator:
     def _merge_task(self, t: BacklogTask, worktree: Path) -> bool:
         assert self.state is not None
         verify_handoff_checkout(self, t)
-        revision = t.metadata.get("review_revision")
+        revision = t.review_revision
         if revision and (head(worktree) != t.checkpoint_commit or changed_paths(worktree)):
             raise RunStopped(f"{t.task_id}: worktree changed after revision verification. Take over and hand back the new checkpoint.")
         integration = Path(self.state.integration_worktree)
@@ -916,7 +926,7 @@ class Orchestrator:
         ok, detail = merge_branch(integration, target or "", t.task_id)
         release_handoff_checkout(t)
         if ok:
-            t.metadata.pop("agent_handoff_packet", None)
+            t.agent_handoff_packet = None
             t.completed_commit = detail
             self._event("TASK_MERGED", task_id=t.task_id, integration_commit=detail)
             return True
@@ -960,20 +970,20 @@ class Orchestrator:
             t.qa_failures += 1
             t.status = TaskStatus.READY
             t.owner = None
-            t.metadata["resume_mode"] = "repair"
+            t.resume_mode = "repair"
             t.next_action = "Re-run implementation/repair after integration recheck failure"
             self._event("INTEGRATION_RECHECK_FAILED", task_id=t.task_id, qa=qa_result)
             return False
         ok2, detail2 = merge_branch(integration, checkpoint_commit if revision else t.branch_name or "", t.task_id)
         if not ok2:
             t.blocked_reason = f"Repeated integration conflict requires manager intervention: {detail2}"
-            t.metadata["blocked_kind"] = "integration_conflict"
+            t.blocked_kind = "integration_conflict"
             self.state.paused = True
             self.state.stop_reason = f"Integration conflict on {t.task_id}"
             self._event("INTEGRATION_CONFLICT_ESCALATED", task_id=t.task_id, detail=detail2)
             return False
         t.completed_commit = detail2
-        t.metadata.pop("agent_handoff_packet", None)
+        t.agent_handoff_packet = None
         self._event("TASK_MERGED", task_id=t.task_id, integration_commit=detail2)
         return True
 

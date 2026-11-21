@@ -67,8 +67,10 @@ def test_capture_and_memory_are_durable_and_in_the_reviewed_brief(project, monke
         save_memory(repo, cfg.manager_dir, "Stale form", revision)
     assert delegation_brief(repo, task_id).confirmation != brief.confirmation
     resumed = Orchestrator.resume(repo, cfg, manager.state.run_id)
-    assert original_memory in task_context(resumed.state.tasks[task_id])
-    assert "Use a named result type" not in task_context(resumed.state.tasks[task_id])
+    # The run keeps its memory snapshot once and sends it ahead of every prompt, not inside each task.
+    assert resumed.state.project_memory == original_memory
+    assert original_memory in resumed._shared_prefix() and "Use a named result type" not in resumed._shared_prefix()
+    assert original_memory not in task_context(resumed.state.tasks[task_id])
 
 
 def test_issue_requires_current_account_and_content_and_records_one_post(project, monkeypatch):
