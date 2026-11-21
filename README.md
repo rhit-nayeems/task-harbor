@@ -200,6 +200,22 @@ task-harbor ledger
 `ledger` ends with agent usage across all runs: calls, tokens, cache reuse, and
 reported cost by role and by model. `ledger --json` includes the same data.
 
+For high-risk tasks (`"risk": "high"` in the task agreement), the implementer
+first writes a plan without changing anything, and the run waits for you. Choose
+**Approve plan** or **Request changes** in the workspace, or use the CLI; the run
+resumes, and after approval the same agent session implements its plan. Set
+`plan_approval` to `always` to review every plan, or `never` to skip the step.
+
+```sh
+task-harbor approve-plan --run-id RUN_ID --task TASK_ID --note "Keep the change small"
+task-harbor approve-plan --run-id RUN_ID --task TASK_ID --changes --note "Also update the README"
+task-harbor resume --run-id RUN_ID
+```
+
+The workspace title shows how many tickets need you. Choose **Notify me** in the
+queue to get a desktop notification when a ticket newly needs a decision, is
+ready for review, or is blocked; nothing else notifies.
+
 When a task leaves out a decision that would change the result, the implementer
 asks one question with up to three suggested answers instead of guessing. The
 task waits until you answer with `task-harbor answer` or in the workspace.

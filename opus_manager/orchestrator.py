@@ -40,7 +40,8 @@ from .gitops import (
 )
 from .models import BacklogTask, ManagerState, PRIORITY_ORDER, TaskStatus
 from .memory import project_memory
-from .prompts import code_review, fresh_implementer, implement, qa, review_fix, review_qa, same_implementer_fix
+from .prompts import (code_review, fresh_implementer, implement, implement_approved, plan_only, qa, review_fix, review_qa,
+                      same_implementer_fix)
 from .state import append_event, load_state, save_state
 from .usage import RunStopped, UsageLedger
 from .verification import run_checks
@@ -626,6 +627,20 @@ class Orchestrator:
                     env=self.agent_env,
                 )
                 t.implementer_session_id = result.session_id or t.implementer_session_id
+            elif t.plan_status == "approved":
+                # Continue the planning session so the implementer keeps the context behind its plan.
+                t.plan_status = "implementing"
+                self._persist()
+                result = self._call(
+                    implement_approved(t, t.plan_feedback, None if t.implementer_session_id else self._task_plan(t)) + context,
+                    cwd=worktree,
+                    role="implementer",
+                    max_turns=self.config.max_turns_implementer,
+                    resume_session=t.implementer_session_id,
+                    env=self.agent_env,
+                )
+                t.implementer_session_id = result.session_id or t.implementer_session_id
+                self._save_plan(t, result.text)
             elif t.implementer_session_id:
                 result = self._call(
                     "Resume the assigned implementation after a manager interruption. Re-read the task and current worktree, finish the task, validate it, and report what remains with the Plan, Acceptance mapping, Validation, and Remaining uncertainty sections.",
@@ -638,6 +653,9 @@ class Orchestrator:
             else:
                 packet_path = t.restart_packet
                 fresh = resume_mode == "fresh" and packet_path
+                if not fresh and self._needs_plan_approval(t):
+                    self._request_plan_approval(t, worktree)
+                    return
                 initial_prompt = fresh_implementer(t, Path(packet_path).read_text(encoding="utf-8")) if fresh else implement(t)
                 result = self._call(
                     initial_prompt + context,
@@ -726,6 +744,28 @@ class Orchestrator:
 
             checkpoint_commit = self._clean_restart(t, worktree, evidence)
             t.checkpoint_commit = checkpoint_commit
+
+    def _needs_plan_approval(self, t: BacklogTask) -> bool:
+        mode = self.config.plan_approval
+        return t.plan_status is None and (mode == "always" or (mode == "high_risk" and t.contract.get("risk") == "high"))
+
+    def _request_plan_approval(self, t: BacklogTask, worktree: Path) -> None:
+        """One read-only planning call; the session is kept so implementation continues it after approval."""
+        result = self._call(plan_only(t, t.plan_feedback), cwd=worktree, role="analysis",
+                            max_turns=self.config.max_turns_implementer, env=self.agent_env)
+        t.implementer_session_id = result.session_id
+        if self._clarification(t, worktree, result.text):
+            return
+        self._save_plan(t, result.text)
+        t.plan_status = "awaiting"
+        t.status = TaskStatus.UNPLANNED
+        t.owner = None
+        t.resume_mode = None
+        t.blocked_reason = "Plan awaits your approval"
+        t.blocked_kind = "plan_approval"
+        t.next_action = "Approve the plan or request changes"
+        self._event("PLAN_AWAITING_APPROVAL", task_id=t.task_id, plan=t.plan_path)
+        self._sync_backlog()
 
     def _plan_for_new_session(self, t: BacklogTask) -> str | None:
         """None when the implementer session continues; otherwise the saved plan as context."""

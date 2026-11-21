@@ -3,6 +3,7 @@ from pathlib import Path
 
 import pytest
 
+from opus_manager.agent import AgentResult as ClaudeResult
 from opus_manager.cli import main
 from opus_manager.config import Config
 from opus_manager.contracts import validate_contract
@@ -154,3 +155,68 @@ def test_tickets_are_labeled_by_kind_and_delegation_fit(title, criteria, kind, f
     from opus_manager.roadmap_intake import assess
     result = assess(title, criteria, [])
     assert (result.kind, result.fit) == (kind, fit)
+
+
+def test_high_risk_plan_waits_for_approval_and_implementation_continues_the_session(tmp_path, capsys):
+    from opus_manager.state import atomic_write_json
+    repo = tmp_path / "repo"
+    init_repo(repo)
+    (repo / ".manager").mkdir()
+    atomic_write_json(repo / ".manager" / "contracts.json", {"TASK-001": {"risk": "high"}})
+    cfg = Config(verification_commands=["git diff --check"])
+    cfg.save(repo / ".manager" / "config.json")
+    calls = []
+
+    class Planner(FakeClaude):
+        def run(self, prompt, *, cwd, role, max_turns, resume_session=None, env=None):
+            calls.append((role, resume_session, prompt))
+            if "a person will approve your plan" in prompt:
+                assert role == "analysis"
+                return ClaudeResult(text="## Plan\nAdd TASK-001.txt.\n## Risks\nNone.", session_id="plan-session", raw={}, returncode=0)
+            if "The operator approved your plan" in prompt:
+                assert role == "implementer" and resume_session == "plan-session"
+                (Path(cwd) / "TASK-001.txt").write_text("implemented TASK-001\n")
+                return ClaudeResult(text="## Plan\nDone as approved.", session_id="plan-session", raw={}, returncode=0)
+            return super().run(prompt, cwd=cwd, role=role, max_turns=max_turns, resume_session=resume_session, env=env)
+
+    manager = Orchestrator.start(repo, cfg, task_id="TASK-001")
+    manager.agent = Planner()
+    manager.run()
+    task = manager.state.tasks["TASK-001"]
+    assert (task.plan_status, task.blocked_kind, task.status) == ("awaiting", "plan_approval", TaskStatus.UNPLANNED)
+    assert len(calls) == 1 and (repo / task.plan_path).read_text(encoding="utf-8").startswith("## Plan")
+    assert Workspace(repo).snapshot("TASK-001")["detail"]["plan_awaiting"]
+
+    prefix = ["--repo", str(repo), "approve-plan", "--run-id", manager.state.run_id, "--task", "TASK-001"]
+    assert main([*prefix, "--changes"]) == 2
+    assert main([*prefix, "--changes", "--note", "Also update the README."]) == 0
+    replanned = Orchestrator.resume(repo, cfg, manager.state.run_id)
+    replanned.agent = Planner()
+    replanned.run()
+    assert "Also update the README." in calls[-1][2] and calls[-1][1] is None  # A fresh planning session with the note.
+    assert replanned.state.tasks["TASK-001"].plan_status == "awaiting"
+
+    assert main([*prefix, "--note", "Keep it small."]) == 0
+    resumed = Orchestrator.resume(repo, cfg, manager.state.run_id)
+    resumed.agent = Planner()
+    resumed.run()
+    done = resumed.state.tasks["TASK-001"]
+    assert done.status == TaskStatus.COMPLETE and done.plan_status == "implementing"
+    approved_call = next(call for call in calls if "The operator approved your plan" in call[2])
+    assert "Keep it small." in approved_call[2]
+    assert main([*prefix]) == 2  # Nothing is waiting any more.
+    with pytest.raises(ValueError, match="plan_approval"):
+        Config(plan_approval="sometimes")
+
+
+def test_plan_approval_never_skips_the_gate_for_high_risk_tasks(tmp_path):
+    from opus_manager.state import atomic_write_json
+    repo = tmp_path / "repo"
+    init_repo(repo)
+    (repo / ".manager").mkdir()
+    atomic_write_json(repo / ".manager" / "contracts.json", {"TASK-001": {"risk": "high"}})
+    manager = Orchestrator.start(repo, Config(plan_approval="never", verification_commands=["git diff --check"]), task_id="TASK-001")
+    manager.agent = FakeClaude()
+    manager.run()
+    assert manager.state.tasks["TASK-001"].status == TaskStatus.COMPLETE
+    assert [call["role"] for call in manager.usage.read()["calls"]][0] == "implementer"

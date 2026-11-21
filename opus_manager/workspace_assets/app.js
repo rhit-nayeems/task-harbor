@@ -339,7 +339,12 @@ function inspector(item) {
     title = item.publication ? "Draft PR needs attention" : item.run_id ? "Run needs attention" : "Ticket is blocked";
     text = item.stop_reason || item.blocked || item.next_action || "Continue with the saved run.";
     if (item.run_id && !item.claim) {
-      if (Object.keys(item.questions ?? {}).length) {
+      if (item.plan_awaiting) {
+        title = "Plan ready for your approval";
+        text = "The implementer inspected the repository and wrote a plan. Nothing has changed yet.";
+        buttons = actionButton("approve-plan", "Approve plan", true) + actionButton("plan-changes", "Request changes")
+          + actionButton("read-plan", "Read the plan");
+      } else if (Object.keys(item.questions ?? {}).length) {
         text = "Harbor is waiting for your answer before it can continue.";
         buttons = actionButton("show-questions", "See questions", true);
       } else {
@@ -363,6 +368,67 @@ function inspector(item) {
       ${fact("Run ID", item.run_id, true)}
       ${fact("Agent calls", item.usage?.agent_calls)}
     </dl>`;
+}
+
+// ---- Attention: title badge and opt-in notifications ------------------------------------------
+// Notify only on transitions that need a person: a decision, a change ready for review, or a blocked run.
+let seenAttention = null;
+
+function attentionReason(row) {
+  if (row.active) return null;
+  if (row.plan_awaiting) return "plan awaits your approval";
+  if (row.category === "review") return "ready for your review";
+  if (row.category === "attention") return row.human ? null : "needs your attention";
+  return null;
+}
+
+function notificationsWanted() {
+  try { return localStorage.getItem("harbor-notify") === "on"; } catch { return false; }
+}
+
+function renderNotifyToggle() {
+  const button = $("notify-toggle");
+  if (!button) return;
+  const supported = "Notification" in window;
+  const on = notificationsWanted() && supported && Notification.permission === "granted";
+  button.textContent = on ? "Notifications on" : "Notify me";
+  button.setAttribute("aria-pressed", String(on));
+  button.hidden = !state || state.demo;
+}
+
+function updateAttention() {
+  const items = new Map();
+  for (const row of state?.rows ?? []) {
+    const reason = attentionReason(row);
+    if (reason) items.set(`${row.id}:${reason}:${row.checkpoint ?? ""}`, {row, reason});
+  }
+  document.title = items.size ? `(${items.size}) Task Harbor — Workspace` : "Task Harbor — Workspace";
+  renderNotifyToggle();
+  if (seenAttention === null || state?.demo) { seenAttention = new Set(items.keys()); return; }
+  const fresh = [...items].filter(([key]) => !seenAttention.has(key)).map(([, value]) => value);
+  seenAttention = new Set(items.keys());
+  if (!fresh.length) return;
+  const text = fresh.length === 1 ? `${fresh[0].row.title}: ${fresh[0].reason}` : `${fresh.length} tickets need you`;
+  if (document.hidden && notificationsWanted() && "Notification" in window && Notification.permission === "granted") {
+    const note = new Notification("Task Harbor", {body: text, tag: "harbor-attention"});
+    note.onclick = () => { window.focus(); selected = fresh[0].row.id; page = "tickets"; refresh(); note.close(); };
+  } else if (!document.hidden) {
+    notice(text);
+  }
+}
+
+async function toggleNotifications() {
+  if (!("Notification" in window)) { notice("This window cannot show desktop notifications. The title shows a count instead."); return; }
+  if (notificationsWanted() && Notification.permission === "granted") {
+    try { localStorage.setItem("harbor-notify", "off"); } catch {}
+    renderNotifyToggle();
+    return;
+  }
+  const permission = Notification.permission === "granted" ? "granted" : await Notification.requestPermission();
+  try { localStorage.setItem("harbor-notify", permission === "granted" ? "on" : "off"); } catch {}
+  notice(permission === "granted" ? "You'll be notified when a ticket needs a decision, is ready for review, or is blocked."
+    : "Notifications are blocked for this window. The title still shows how many tickets need you.");
+  renderNotifyToggle();
 }
 
 // ---- Insights: usage statistics and connections -------------------------------------------
@@ -507,6 +573,7 @@ function render() {
   $("insights").hidden = state.demo;
   $("insights").setAttribute("aria-pressed", String(page === "insights"));
   renderQueue();
+  updateAttention();
   if (page === "insights" && !state.demo) {
     renderInsights();
     return;
@@ -1525,6 +1592,17 @@ function runAction(action, questionId, source) {
       const result = await api("/api/action", {...payload, action: "preview", base});
       showDialog("Review delegation", `<pre>${escape(result.brief)}</pre>`, "Start agent", () => perform({...payload, base, confirmation: result.confirmation}));
     });
+  } else if (action === "read-plan") {
+    view = "context";
+    render();
+  } else if (action === "approve-plan" || action === "plan-changes") {
+    const changes = action === "plan-changes";
+    showDialog(changes ? "Request plan changes" : "Approve plan", `
+      ${item.plan ? `<details ${changes ? "" : "open"}><summary class="micro muted">Plan</summary><pre class="plan-preview">${escape(item.plan)}</pre></details>` : ""}
+      <label>${changes ? "What should change?" : "Note for the implementer · optional"}<textarea name="note" ${changes ? "required" : ""}></textarea></label>
+      <p class="micro muted">Harbor resumes the run after you save.</p>`,
+      changes ? "Request new plan" : "Approve and implement",
+      (form) => perform({...payload, action: "approve-plan", note: form.get("note").trim(), changes}));
   } else if (action === "answer") {
     const question = item.questions?.[questionId];
     if (!question) { refresh(); return; }
@@ -1572,6 +1650,7 @@ $("open-project").addEventListener("click", openProject);
 $("project-settings").addEventListener("click", projectSettings);
 $("capture").addEventListener("click", captureNotes);
 $("recall").addEventListener("click", browseRecall);
+$("notify-toggle").addEventListener("click", toggleNotifications);
 $("insights").addEventListener("click", () => {
   page = "insights";
   render();

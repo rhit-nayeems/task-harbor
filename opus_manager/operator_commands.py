@@ -81,6 +81,26 @@ def run_operator_command(args, repo, cfg):
         elif args.command == "handback":
             commit = hand_back(manager, task)
             print(f"Returned {task.task_id} at {commit}. Resume the run to continue.")
+        elif args.command == "approve-plan":
+            if task.plan_status != "awaiting" or task.blocked_kind != "plan_approval":
+                raise ValueError("This task has no plan waiting for approval.")
+            note = " ".join(args.note.split()) or None
+            if args.changes and not note:
+                raise ValueError("Describe the changes you want in --note.")
+            task.blocked_reason = task.blocked_kind = None
+            task.plan_feedback = note
+            if args.changes:
+                # The next planning call starts fresh with the operator's note.
+                task.plan_status = None
+                task.implementer_session_id = None
+                manager._event("PLAN_CHANGES_REQUESTED", task_id=args.task)
+                print("Plan changes requested. Resume the run to get a new plan.")
+            else:
+                task.plan_status = "approved"
+                task.next_action = "Implement the approved plan"
+                manager._event("PLAN_APPROVED", task_id=args.task)
+                print("Plan approved. Resume the run to implement it.")
+            manager._sync_backlog()
         elif args.command == "answer":
             contract = task.contract
             if args.question not in contract.get("questions", {}) or not args.text.strip():

@@ -77,7 +77,7 @@ def test_high_risk_agreement_evidence_and_reproduction(tmp_path):
     check = command("from pathlib import Path; assert Path('TASK-001.txt').exists()")
     atomic_write_json(repo / ".manager/contracts.json", {"TASK-001": {"risk": "high", "allowed_paths": ["TASK-001.txt"],
                       "acceptance_checks": {"AC-1": [check]}, "reproduction_commands": [check]}})
-    cfg = Config(max_agent_calls=3)
+    cfg = Config(max_agent_calls=3, plan_approval="never")  # This test covers evidence, not plan approval.
     manager = Orchestrator.start(repo, cfg)
     manager.agent = FakeClaude()
     manager.run()

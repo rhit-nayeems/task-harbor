@@ -241,6 +241,7 @@ class Workspace:
                 "run_id": directory.name if directory else None, "active": active, "human": human,
                 "delegated": bool(state and state.delegated_task == task_id),
                 "blocked": task.blocked_reason,
+                "plan_awaiting": task.plan_status == "awaiting" and task.blocked_kind == "plan_approval",
                 "review": review,
                 "provider": state.provider if state else cfg.provider,
                 "model": (state.agent_override or {}).get("model") if state else cfg.model,
@@ -733,7 +734,8 @@ class Workspace:
             if base:
                 args += ["--draft-pr", base]
             return self._launch(repo, runs, delegation=args)
-        if name not in {"stop", "resume", "takeover", "handback", "switch-agent", "open-worktree", "answer", "feedback", "revise"}:
+        if name not in {"stop", "resume", "takeover", "handback", "switch-agent", "open-worktree", "answer", "feedback", "revise",
+                        "approve-plan"}:
             raise ValueError("Unknown workspace action.")
         run_id = data["run"]
         if not RUN_ID.fullmatch(run_id) or not (runs / run_id / "state.json").is_file():
@@ -755,8 +757,15 @@ class Workspace:
                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             return {"message": "Opened the task worktree."}
         args = [name, "--run-id", run_id]
-        if name in {"takeover", "handback", "answer", "feedback", "revise"}:
+        if name in {"takeover", "handback", "answer", "feedback", "revise", "approve-plan"}:
             args += ["--task", data["task"]]
+        if name == "approve-plan":
+            args += [f'--note={data.get("note", "")}'] + (["--changes"] if data.get("changes") else [])
+            self._command(repo, args)
+            try:
+                return self._launch(repo, runs, run_id)
+            except (OSError, ValueError) as exc:
+                return {"message": f"Saved. Resume the run from the ticket to continue. {exc}"}
         if name == "answer":
             args += [f'--question={data["question"]}', f'--text={data["text"]}',
                      f'--expected-question={data["expected_question"]}']

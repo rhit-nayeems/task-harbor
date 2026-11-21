@@ -56,6 +56,7 @@ Open a task in the workspace to inspect its evidence, or use:
    task-harbor publish-pr --run-id RUN_ID --task TASK_ID --base main
    task-harbor questions --run-id RUN_ID
    task-harbor answer --run-id RUN_ID --task TASK_ID --question Q-1 --text "Your answer"
+   task-harbor approve-plan --run-id RUN_ID --task TASK_ID   (add --changes --note "..." to ask for a new plan)
    task-harbor resume --run-id RUN_ID
 To edit an in-flight task, stop the run and wait for it to pause.
    task-harbor takeover --run-id RUN_ID --task TASK_ID

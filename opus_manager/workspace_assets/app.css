@@ -307,3 +307,6 @@ dialog footer { border-top: 1px solid var(--border); justify-content: flex-end; 
 .side-card { display: grid; gap: 8px; }
 .side-actions { display: grid; gap: 8px; }
 @media (max-width: 700px) { .share-col { display: none; } .stat-value { font-size: 20px; } }
+.plan-preview { max-height: 280px; overflow: auto; white-space: pre-wrap; font-size: 12px; }
+.notify-toggle { margin-left: auto; min-height: 26px; padding: 3px 8px; font-size: 11px; }
+.notify-toggle[aria-pressed="true"] { color: var(--accent); }

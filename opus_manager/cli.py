@@ -151,6 +151,11 @@ Python fallback: python -m task_harbor
     answer.add_argument("--question", required=True)
     answer.add_argument("--text", required=True)
     answer.add_argument("--expected-question", help=argparse.SUPPRESS)
+    plan = sub.add_parser("approve-plan", help="Approve a task's plan, or request changes; resume to continue")
+    plan.add_argument("--run-id", required=True)
+    plan.add_argument("--task", required=True)
+    plan.add_argument("--note", default="", help="Guidance for the implementer")
+    plan.add_argument("--changes", action="store_true", help="Request a new plan instead of approving")
     review = sub.add_parser("review", help="Show acceptance evidence, review flags, and full task diffs without model calls")
     review.add_argument("--run-id", required=True)
     review.add_argument("--task")
@@ -363,7 +368,8 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(asdict(project_recipe(repo, args.profile)), indent=2))
             return 0
         cfg = load_config(repo)
-        if args.command in {"preflight", "contract", "questions", "answer", "review", "feedback", "takeover", "handback", "switch-agent", "revise"}:
+        if args.command in {"preflight", "contract", "questions", "answer", "approve-plan", "review", "feedback", "takeover",
+                            "handback", "switch-agent", "revise"}:
             from .operator_commands import run_operator_command
             return run_operator_command(args, repo, cfg)
         if args.command in {"report", "stop", "retry"}:

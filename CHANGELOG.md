@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add plan approval for high-risk tasks: the implementer writes a plan without editing, the run waits, and after **Approve plan** (or `task-harbor approve-plan`) the same session implements it. **Request changes** sends a note for a new plan. `plan_approval` can be `never`, `high_risk` (default), or `always`.
+- Show how many tickets need you in the workspace title, and add an opt-in **Notify me** toggle that notifies only when a ticket newly needs a decision, is ready for review, or is blocked.
 - Add **Insights** to the workspace. **Usage** shows accepted changes, minutes per accepted change, agent calls, reported cost, prompt-cache reuse, and changes awaiting review, with a chart of calls per day and tables by role and model. **Connections** shows whether Claude Code, Codex, and GitHub are installed and signed in, which trackers are configured, and how to fix what is missing. No model calls; tokens are never displayed.
 - Add `task-harbor check --connections`, and end `task-harbor ledger` with agent usage across all runs.
 - Suggest acceptance criteria for roadmap items that have none with one agent call, from the preview's **Suggest criteria** button or `task-harbor roadmap FILE --suggest`. Suggestions are never queued unreviewed.

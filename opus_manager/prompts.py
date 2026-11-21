@@ -60,6 +60,49 @@ Commands you ran and their results.
 """
 
 
+def plan_only(t: BacklogTask, feedback: str | None = None) -> str:
+    note = f"\nThe operator asked for these changes to your previous plan:\n{feedback}\n" if feedback else ""
+    return f"""You are the implementer for this task. Before you change anything, a person will approve your plan. Inspect the repository and write the plan only. Do not edit any files.
+
+Task:
+{task_context(t)}
+{note}
+If a material decision is missing from the task and reasonable answers would change the result, ask instead. Reply with ONLY JSON and stop:
+{{"status":"NEEDS_CLARIFICATION","question":"one concise question","options":["likely answer", "another likely answer"]}}
+
+Otherwise reply with these sections, short enough to review in two minutes:
+## Plan
+The approach, in a few bullets.
+## Files likely to change
+## Acceptance mapping
+How each acceptance ID (AC-1, AC-2, ...) will be met and validated.
+## Risks
+"""
+
+
+def implement_approved(t: BacklogTask, note: str | None, plan: str | None = None) -> str:
+    """Continue the planning session after approval; pass the plan only when that session is unavailable."""
+    approved = f"\nThe approved plan:\n{plan}\n" if plan else ""
+    extra = f"\nThe operator added this note when approving:\n{note}\n" if note else ""
+    return f"""The operator approved your plan. Implement it now in this isolated Git worktree, to production quality.
+{approved}{extra}
+Task:
+{task_context(t)}
+
+{HARNESS_RULES}
+- Run focused validation while implementing when practical.
+
+Finish with these sections:
+## Plan
+What you did, including any departure from the approved plan and why.
+## Acceptance mapping
+How each acceptance ID (AC-1, AC-2, ...) is met and how you validated it.
+## Validation
+Commands you ran and their results.
+## Remaining uncertainty
+"""
+
+
 def same_implementer_fix(t: BacklogTask, qa_evidence: str, attempt: int, *, plan: str | None = None) -> str:
     """Repair prompt. Pass the saved plan only when the original session is unavailable."""
     context = (f"QA did not verify your implementation. This is repair attempt {attempt}. You retain your implementation context."

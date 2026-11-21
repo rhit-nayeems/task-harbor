@@ -90,6 +90,8 @@ class BacklogTask:
     identical_failures: int = 0
     counted_qa_commit: str | None = None
     recalled_lessons: list[dict[str, Any]] = field(default_factory=list)
+    plan_status: str | None = None  # awaiting, approved, implementing
+    plan_feedback: str | None = None  # Operator note from approving or requesting plan changes.
 
     @property
     def blocked(self) -> bool:
@@ -173,7 +175,8 @@ class ManagerState:
 
 RUN_FIELDS = ("blocked_kind", "resume_mode", "review_revision", "implementation_base", "reproduction_before",
               "restart_packet", "agent_handoff_packet", "handoff_commit", "human_handback_commit",
-              "failure_signature", "identical_failures", "counted_qa_commit", "recalled_lessons")
+              "failure_signature", "identical_failures", "counted_qa_commit", "recalled_lessons", "plan_status",
+              "plan_feedback")
 
 
 def _default(name: str) -> Any:
