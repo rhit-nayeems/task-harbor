@@ -20,7 +20,7 @@ from test_orchestrator_integration import FakeClaude, init_repo
     {"max_active_planners": 0}, {"max_active_planners": 5}, {"agent_timeout_seconds": -1},
     {"max_plan_reworks": -1}, {"qa_passes_per_code_review": 0}, {"max_agent_calls": True},
     {"max_run_cost_usd": float("nan")}, {"max_call_cost_usd": 0},
-    {"scheduler": "random"}, {"verification_commands": "pytest"}, {"manager_dir": "../outside"},
+    {"workflow": "random"}, {"verification_commands": "pytest"}, {"manager_dir": "../outside"},
 ])
 def test_invalid_config(values):
     with pytest.raises(ValueError):
@@ -156,7 +156,7 @@ def test_optional_final_review_and_reports(tmp_path):
     repo = tmp_path / "repo"
     init_repo(repo)
     manager = Orchestrator.start(repo, Config(final_code_review=True, qa_passes_per_code_review=10))
-    manager.claude = FakeClaude()
+    manager.agent = FakeClaude()
     manager.run()
     assert manager.state.qa_passes_since_review == 0
     report = run_report(manager.paths.run_dir)
@@ -201,24 +201,15 @@ def test_budget_stop_is_persisted_and_resume_rechecks_it(tmp_path):
     repo = tmp_path / "repo"
     init_repo(repo)
     manager = Orchestrator.start(repo, Config(max_agent_calls=1))
-    manager.claude = FakeClaude()
+    manager.agent = FakeClaude()
     manager.run()
     assert manager.state.paused
     assert "budget" in manager.state.stop_reason
     reloaded = Orchestrator.resume(repo, manager.config, manager.state.run_id)
-    reloaded.claude = FakeClaude()
+    reloaded.agent = FakeClaude()
     reloaded.run()
     assert reloaded.state.paused
     assert len(reloaded.usage.read()["calls"]) == 1
-
-
-def test_model_scheduler_remains_available(tmp_path):
-    repo = tmp_path / "repo"
-    init_repo(repo)
-    manager = Orchestrator.start(repo, Config(scheduler="model"))
-    manager.claude = FakeClaude()
-    manager.run()
-    assert manager.state.stop_reason == "all tasks complete"
 
 
 def test_finished_parallel_plans_survive_budget_stop(tmp_path):
@@ -227,7 +218,7 @@ def test_finished_parallel_plans_survive_budget_stop(tmp_path):
     manager = Orchestrator.start(repo, Config(max_agent_calls=3))
     for task in manager.state.tasks.values():
         task.dependencies = []
-    manager.claude = FakeClaude()
+    manager.agent = FakeClaude()
     manager.run()
     assert manager.state.paused
     assert all(t.status == TaskStatus.PLAN_REVIEW for t in manager.state.tasks.values())

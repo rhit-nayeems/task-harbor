@@ -82,7 +82,7 @@ task-harbor review --run-id RUN_ID --html review.html
 task-harbor feedback --run-id RUN_ID --task SEARCH-1 --outcome accepted --minutes 5
 ```
 
-Press E on a selected dashboard task to open its evidence. Reports show the
+Open a task in the workspace to see its evidence. Reports show the
 checkpoint, executed commands and output, acceptance evidence, reproduction
 before/after, complete per-file diffs, and human feedback. Review flags call out
 dependency changes, removed assertions, skipped tests, and scope violations.

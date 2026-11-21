@@ -1,21 +1,19 @@
-"""Draft from notes or local audio, then save to an operator-selected destination."""
+"""Draft from notes, then save to an operator-selected destination."""
 from __future__ import annotations
 
-import io
 import json
 import os
 import re
 import subprocess
 import tempfile
 import uuid
-import wave
 from dataclasses import replace
 from hashlib import sha256
 from pathlib import Path
 from urllib.parse import urlsplit
 
 from .backlog import backlog_lock
-from .claude import extract_json
+from .agent import extract_json
 from .config import Config
 from .gitops import ensure_local_exclude, git, remote_block_env
 from .onboarding import append_task, new_task, next_task_id
@@ -23,8 +21,6 @@ from .providers import create_client
 from .state import atomic_write_json, atomic_write_text
 
 MAX_CAPTURE_TEXT = 8_000
-MAX_AUDIO_SECONDS = 120
-MAX_AUDIO_BYTES = 4 * 1024 * 1024
 GITHUB_REPO = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_.-]{1,100}", re.ASCII)
 CAPTURE_ID = re.compile(r"(?:draft|note)-[a-f0-9]{12}")
 
@@ -76,55 +72,6 @@ def draft_from_notes(config: Config, kind: str, notes: str) -> dict:
                            budget_usd=min((value for value in (config.max_run_cost_usd, config.max_call_cost_usd)
                                            if value is not None), default=None))
     return capture_fields(extract_json(result.text), kind)
-
-
-def voice_settings(repo: Path, manager_dir: str) -> dict:
-    path = repo / manager_dir / "voice.json"
-    return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {"executable": "whisper-cli", "model": ""}
-
-
-def save_voice_settings(repo: Path, manager_dir: str, executable: str, model: str) -> None:
-    executable = _text(executable, "a whisper-cli executable", 512)
-    model_path = Path(_text(model, "a model path", 1000)).expanduser()
-    if not model_path.is_absolute() or not model_path.is_file():
-        raise ValueError("Choose the full path to an installed whisper.cpp model file.")
-    ensure_local_exclude(repo, manager_dir)
-    atomic_write_json(repo / manager_dir / "voice.json", {"executable": executable, "model": str(model_path)})
-
-
-def transcribe(repo: Path, manager_dir: str, audio: bytes) -> str:
-    if not 0 < len(audio) <= MAX_AUDIO_BYTES:
-        raise ValueError("Choose an audio clip of up to two minutes.")
-    try:
-        with wave.open(io.BytesIO(audio)) as wav:
-            if (wav.getnchannels(), wav.getsampwidth(), wav.getframerate()) != (1, 2, 16000):
-                raise ValueError("Send mono 16 kHz PCM audio.")
-            frames = wav.getnframes()
-            if not 0 < frames <= MAX_AUDIO_SECONDS * 16000 or len(wav.readframes(frames)) != frames * 2:
-                raise ValueError("Audio is empty, too long, or incomplete.")
-    except (EOFError, wave.Error) as exc:
-        raise ValueError("This is not a supported WAV recording.") from exc
-    settings = voice_settings(repo, manager_dir)
-    if not settings.get("model") or not Path(settings["model"]).is_file():
-        raise ValueError("Set an installed Whisper model in Voice settings.")
-    with tempfile.TemporaryDirectory(prefix="harbor-voice-") as temporary:
-        directory = Path(temporary)
-        source, output = directory / "clip.wav", directory / "transcript"
-        source.write_bytes(audio)
-        options = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
-        try:
-            result = subprocess.run([settings["executable"], "-m", settings["model"], "-f", str(source),
-                                     "-otxt", "-of", str(output), "-nt", "-l", "auto"], cwd=directory,
-                                    stdin=subprocess.DEVNULL, capture_output=True, timeout=180, **options)
-        except FileNotFoundError as exc:
-            raise ValueError("Install whisper-cli or set its absolute executable path in Voice settings.") from exc
-        except subprocess.TimeoutExpired as exc:
-            raise ValueError("Transcription took too long. Try a shorter clip.") from exc
-        path = output.with_suffix(".txt")
-        if result.returncode or not path.is_file():
-            raise ValueError("Whisper could not transcribe this clip. Check the installed executable and model.")
-        text = path.read_text(encoding="utf-8").strip()
-    return _text(text, "an audible transcript")
 
 
 def _markdown(draft: dict) -> str:

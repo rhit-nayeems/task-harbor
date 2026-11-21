@@ -251,8 +251,8 @@ def demo(output: Path | None = None) -> int:
     report = run_report(run_dir)
     write_html(report, repo / "review.html")
     print("3. Review the evidence:\n" + "\n".join(review_summary(report["tasks"][0], [])))
-    print(f'\nOpen {repo / "review.html"} in your browser, or explore the dashboard:')
-    print(f'task-harbor --repo "{repo}" tui --run-id demo-001')
+    print(f'\nOpen {repo / "review.html"} in your browser, or explore it in the workspace:')
+    print(f'task-harbor --repo "{repo}"')
     print(f'Full checks and diff: task-harbor --repo "{repo}" review --run-id demo-001')
     print(f'For your own project: task-harbor --repo "path/to/project" setup')
     return 0

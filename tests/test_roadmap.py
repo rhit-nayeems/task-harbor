@@ -48,7 +48,7 @@ def test_extracts_roadmap_items_with_details_and_criteria():
 
 
 def test_extracts_existing_roadmap_table_without_reference_rows():
-    path = Path(__file__).resolve().parents[1] / "docs" / "ORCHESTRATION_ROADMAP.md"
+    path = Path(__file__).resolve().parents[1] / "docs" / "research" / "orchestration-roadmap.md"
     tickets = parse_roadmap(path.name, path.read_text(encoding="utf-8"))
     assert len(tickets) == 4
     assert all(ticket.criteria for ticket in tickets)

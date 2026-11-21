@@ -14,7 +14,8 @@ from pathlib import Path
 from typing import Any
 
 from .backlog import backlog_lock, dependency_errors, parse_backlog, prerequisites, render_backlog
-from .claude import ClaudeClient, extract_json
+from .agent import extract_json
+from .claude import ClaudeClient
 from .codex import CodexClient
 from .providers import create_client
 from .config import Config
@@ -25,7 +26,6 @@ from .gitops import (
     checkpoint,
     current_branch,
     detached_worktree_add,
-    diff_range,
     ensure_local_exclude,
     ensure_repo,
     git,
@@ -54,7 +54,6 @@ from .prompts import (
     review_fix,
     review_qa,
     same_implementer_fix,
-    select_work,
 )
 from .state import append_event, load_state, save_state
 from .usage import RunStopped, UsageLedger
@@ -118,15 +117,6 @@ class Orchestrator:
         self._run_lock: Any | None = None
         self._resuming = False
         self.usage = UsageLedger(run_dir / "usage.json", config)
-
-    @property
-    def claude(self):
-        """Compatibility alias; new integrations should use agent."""
-        return self.agent
-
-    @claude.setter
-    def claude(self, value):
-        self.agent = value
 
     @classmethod
     def start(cls, repo: Path, config: Config, backlog_path: Path | None = None, *,
@@ -563,28 +553,8 @@ class Orchestrator:
                 self._event("ADAPTIVE_PLAN", task_id=t.task_id)
                 self._sync_backlog()
                 return True
-        completed = [tid for tid, t in self.state.tasks.items() if t.status == TaskStatus.COMPLETE]
-        decision = {"task_ids": [t.task_id for t in candidates[:slots]], "reason": "priority and dependency order"}
-        if self.config.scheduler == "model":
-            result = self._call(
-                select_work(candidates, slots, completed),
-                cwd=Path(self.state.integration_worktree),
-                role="analysis",
-                max_turns=self.config.max_turns_manager,
-                env=self.agent_env,
-            )
-            decision = extract_json(result.text)
-        chosen = []
-        seen = set()
-        allowed = {t.task_id: t for t in candidates}
-        for tid in decision.get("task_ids", []):
-            if tid in allowed and tid not in seen and len(chosen) < slots:
-                chosen.append(allowed[tid])
-                seen.add(tid)
-        if not chosen:
-            # Deterministic safety fallback: manager cannot deadlock planning by returning malformed/empty selection.
-            chosen = candidates[:slots]
-        self._event("PLANNER_BATCH_SELECTED", task_ids=[t.task_id for t in chosen], rationale=decision.get("reason", ""))
+        chosen = candidates[:slots]
+        self._event("PLANNER_BATCH_SELECTED", task_ids=[t.task_id for t in chosen], rationale="priority and dependency order")
         integration = Path(self.state.integration_worktree)
         snapshot = repo_snapshot(integration)
         for t in chosen:

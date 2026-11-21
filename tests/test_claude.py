@@ -1,6 +1,7 @@
 import pytest
 
-from opus_manager.claude import ClaudeClient, ClaudeError, extract_json
+from opus_manager.agent import AgentError as ClaudeError, extract_json
+from opus_manager.claude import ClaudeClient
 from opus_manager.config import Config
 
 

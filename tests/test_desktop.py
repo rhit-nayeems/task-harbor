@@ -17,12 +17,16 @@ from opus_manager.orchestrator import Orchestrator
 from opus_manager.state import load_state, save_state
 
 
+# Each workspace request runs git commands; allow for a slow, loaded Windows CI runner.
+TIMEOUT = 60
+
+
 def request(server, path="/api/workspace", *, payload=None, auth=True, origin=None):
     headers = {"X-Harbor-Token": server.token} if auth else {}
     if payload is not None:
         headers.update({"Content-Type": "application/json", "Origin": origin or server.url})
     body = json.dumps(payload).encode() if payload is not None else None
-    with urlopen(Request(server.url + path, data=body, headers=headers), timeout=10) as response:
+    with urlopen(Request(server.url + path, data=body, headers=headers), timeout=TIMEOUT) as response:
         return json.load(response)
 
 
@@ -33,7 +37,7 @@ def test_workspace_projects_saved_evidence_and_guards_actions(tmp_path):
         thread = threading.Thread(target=server.serve_forever)
         thread.start()
         try:
-            with urlopen(server.url, timeout=5) as response:
+            with urlopen(server.url, timeout=TIMEOUT) as response:
                 html = response.read().decode()
                 assert server.token in html and "/app.js" in html
 
@@ -213,13 +217,13 @@ def test_tracker_preview_can_be_reviewed_without_blocking_other_workspace_reques
             payload = {"action": "preview-tracker-issue", "project": str(repo), "url": source.url}
             with ThreadPoolExecutor(2) as pool:
                 pending = pool.submit(request, server, "/api/action", payload=payload)
-                assert entered.wait(3)
+                assert entered.wait(TIMEOUT)
                 try:
-                    snapshot = pool.submit(request, server).result(timeout=3)
+                    snapshot = pool.submit(request, server).result(timeout=TIMEOUT)
                     assert snapshot["rows"] == []
                 finally:
                     release.set()
-                preview = pending.result(timeout=3)
+                preview = pending.result(timeout=TIMEOUT)
             assert preview["criteria"] == ["The export downloads as CSV."]
             assert not (repo / "BACKLOG.md").exists()
             submit = {"action": "queue-reviewed-issue", "project": str(repo), "preview": preview["preview"],

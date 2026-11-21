@@ -30,22 +30,6 @@ def task_context(t: BacklogTask) -> str:
     return json.dumps(context, indent=2)
 
 
-def select_work(candidates: list[BacklogTask], slots: int, completed: list[str]) -> str:
-    items = [json.loads(task_context(t)) for t in candidates]
-    return f"""You are the IT Manager for this repository. Choose up to {slots} tasks to send to independent planners now.
-
-The harness has already enforced hard dependency completion and planner capacity. Use engineering judgment among the eligible tasks. The default priority order is blocker > critical bug > high-risk/high-dependency > core functionality > lower-risk > polish, but you may account for sequencing, risk reduction, and useful parallelism. Do not solve or plan the tasks here.
-
-Completed task IDs: {json.dumps(completed)}
-Eligible candidates:
-{json.dumps(items, indent=2)}
-
-Return ONLY JSON:
-{{"task_ids":["TASK-ID", ...], "reason":"short scheduling rationale"}}
-Do not select a task that is not in the candidate list. Do not exceed {slots} tasks.
-"""
-
-
 def planner(t: BacklogTask, repo_snapshot: str) -> str:
     return f"""You are the planner for one software task. Produce the strongest implementation plan you can after inspecting the repository. You are not the implementer: do not edit files.
 

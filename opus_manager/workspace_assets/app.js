@@ -1,4 +1,3 @@
-import {normalizeAudio, recordAudio} from "/audio.js";
 
 const $ = (id) => document.getElementById(id);
 const token = document.querySelector('meta[name="harbor-token"]').content;
@@ -18,7 +17,6 @@ const labels = {
   DRAFT_PR_UPDATED: "Draft pull request updated",
 };
 let state, selected, filter = "all", view = "overview", request = 0, submit, timer, recentError;
-let closeCapture = null;
 const dialog = $("dialog");
 const rendered = new Map();
 
@@ -375,8 +373,6 @@ function notice(message, error = false) {
 }
 
 function showDialog(title, body, label, action) {
-  closeCapture?.();
-  closeCapture = null;
   $("dialog-title").textContent = title;
   $("dialog-body").innerHTML = body;
   $("dialog-submit").textContent = label;
@@ -1048,7 +1044,7 @@ function reviewRoadmap(project, filename, result) {
 function newTicket() {
   if (!state || state.demo) { openProject(); return; }
   const project = state.path;
-  showDialog("New ticket", '<label>Ticket source<select name="source"><option value="write">Write a ticket</option><option value="import">Import an issue link</option><option value="github-board">Browse GitHub Projects</option><option value="roadmap">Import a Markdown roadmap</option><option value="capture">Capture notes or voice</option></select></label>', "Continue", (form) => {
+  showDialog("New ticket", '<label>Ticket source<select name="source"><option value="write">Write a ticket</option><option value="import">Import an issue link</option><option value="github-board">Browse GitHub Projects</option><option value="roadmap">Import a Markdown roadmap</option><option value="capture">Capture notes</option></select></label>', "Continue", (form) => {
     if (form.get("source") === "import") importIssue(project);
     else if (form.get("source") === "github-board") browseGitHubBoard(project);
     else if (form.get("source") === "roadmap") importRoadmap(project);
@@ -1242,97 +1238,20 @@ function captureNotes() {
   if (state?.demo || !state?.path) { openProject(); return; }
   const project = state.path;
   showDialog("Capture", `<label>Draft type<select name="kind"><option value="task">Local ticket</option><option value="document">Markdown document</option><option value="github">GitHub issue</option></select></label>
-    <label>Notes or transcript<textarea name="notes" maxlength="8000" rows="7" placeholder="Write or paste what should happen."></textarea></label>
+    <label>Notes<textarea name="notes" maxlength="8000" rows="7" placeholder="Write or paste what should happen."></textarea></label>
     <div class="onboarding-actions">
-      <button id="record-audio" class="button secondary" type="button">Record audio</button>
-      <label class="file-button">Choose audio file<input id="audio-file" type="file" accept="audio/*,.wav"></label>
       <button id="manual-capture" class="button secondary" type="button">Edit draft myself</button>
       <button id="saved-captures" class="button secondary" type="button">Saved captures</button>
     </div>
-    <p class="micro muted" id="audio-state" role="status">Audio is transcribed locally with Whisper. Draft with agent sends the text to your configured provider.</p>
-    <details class="readiness" id="voice-settings"><summary>Voice settings</summary><div class="voice-settings">
-      <label>Whisper executable<input id="whisper-executable" value="whisper-cli"></label>
-      <label>Installed whisper.cpp model path<input id="whisper-model" placeholder="Full path to the model file"></label>
-      <button id="save-voice" class="button secondary" type="button">Save voice settings</button>
-    </div></details>`, "Draft with agent", async (form) => {
+    <p class="micro muted">Draft with agent sends the notes to your configured provider.</p>`, "Draft with agent", async (form) => {
       const kind = form.get("kind"), notes = form.get("notes").trim();
-      if (!notes) throw new Error("Enter notes or transcribe a recording first.");
+      if (!notes) throw new Error("Enter notes first.");
       const draft = await api("/api/action", {action: "draft-capture", project, kind, notes});
       editCapture(project, kind, draft);
     });
-  const form = $("form").elements, notes = form.notes, status = $("audio-state"), record = $("record-audio");
-  const file = $("audio-file");
-  let recorder = null, timer, busy = false;
-  closeCapture = () => { clearTimeout(timer); recorder?.close(); };
-  const transcribe = async (audio) => {
-    status.textContent = "Transcribing locally…";
-    const response = await fetch("/api/transcribe", {method: "POST", headers: {
-      "Content-Type": "audio/wav", "X-Harbor-Token": token, "X-Harbor-Project": encodeURIComponent(project),
-    }, body: audio});
-    const result = await response.json();
-    if (!response.ok) throw new Error(result.error);
-    const combined = [notes.value.trim(), result.text].filter(Boolean).join("\n\n");
-    if (combined.length > notes.maxLength) throw new Error("The transcript and current notes exceed the capture limit. Shorten the notes or recording.");
-    notes.value = combined;
-    status.textContent = "Transcript added. Review it before drafting.";
-  };
-  const setBusy = (value) => {
-    busy = value;
-    $("dialog-submit").disabled = value;
-    $("manual-capture").disabled = value;
-    file.disabled = value;
-  };
-  const stop = async () => {
-    clearTimeout(timer);
-    const current = recorder;
-    recorder = null;
-    record.textContent = "Record audio";
-    record.disabled = true;
-    try { await transcribe(await current.wav()); }
-    catch (error) { status.textContent = error.message; }
-    finally { if (record.isConnected) { record.disabled = false; setBusy(false); } }
-  };
-  record.addEventListener("click", async () => {
-    if (recorder) { await stop(); return; }
-    setBusy(true);
-    record.disabled = true;
-    try {
-      recorder = await recordAudio();
-      if (!record.isConnected || !dialog.open) { recorder.close(); return; }
-      record.textContent = "Stop recording";
-      status.textContent = "Recording · up to two minutes";
-      timer = setTimeout(stop, 120_000);
-    } catch (error) {
-      status.textContent = error.message;
-      if (record.isConnected) setBusy(false);
-    } finally { record.disabled = false; }
-  });
-  file.addEventListener("change", async () => {
-    if (!file.files.length || busy) return;
-    setBusy(true);
-    record.disabled = true;
-    try { await transcribe(await normalizeAudio(file.files[0])); }
-    catch (error) { status.textContent = error.message; }
-    finally { if (file.isConnected) { record.disabled = false; file.value = ""; setBusy(false); } }
-  });
-  $("manual-capture").addEventListener("click", () => editCapture(project, form.kind.value, {body: notes.value.trim()}));
+  const form = $("form").elements;
+  $("manual-capture").addEventListener("click", () => editCapture(project, form.kind.value, {body: form.notes.value.trim()}));
   $("saved-captures").addEventListener("click", () => browseCaptures(project));
-  const voice = $("voice-settings"), executable = $("whisper-executable"), model = $("whisper-model");
-  voice.addEventListener("toggle", async () => {
-    if (!voice.open || voice.dataset.loaded) return;
-    try {
-      const saved = await api("/api/action", {action: "voice-settings", project});
-      executable.value = saved.executable;
-      model.value = saved.model;
-      voice.dataset.loaded = "true";
-    } catch (error) { status.textContent = error.message; }
-  });
-  $("save-voice").addEventListener("click", async () => {
-    try {
-      const result = await api("/api/action", {action: "save-voice-settings", project, executable: executable.value.trim(), model: model.value.trim()});
-      status.textContent = result.message;
-    } catch (error) { status.textContent = error.message; }
-  });
 }
 
 function runAction(action, questionId, source) {
@@ -1394,7 +1313,7 @@ $("open-project").addEventListener("click", openProject);
 $("project-settings").addEventListener("click", projectSettings);
 $("capture").addEventListener("click", captureNotes);
 $("recall").addEventListener("click", browseRecall);
-$("dialog").addEventListener("close", () => { closeCapture?.(); closeCapture = null; $("dialog-submit").disabled = false; });
+$("dialog").addEventListener("close", () => { $("dialog-submit").disabled = false; });
 $("new-ticket").addEventListener("click", newTicket);
 $("search").addEventListener("input", renderQueue);
 $("dialog-close").addEventListener("click", () => dialog.close());

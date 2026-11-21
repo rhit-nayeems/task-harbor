@@ -1,6 +1,6 @@
 # Competitive landscape: ticket-to-PR and multi-agent coding orchestration (as of 2026-11-21)
 
-Method note: These notes come from about 20 web searches run on 2026-11-21, plus the repo's own `docs/PRODUCT_DIRECTION.md` (2026-11-19). Search results were summarized by the search tool. Many pricing figures come from third-party review and aggregator sites, not from vendor pricing pages, and are marked as such. No vendor pricing page was fetched directly. Treat every price as "check before quoting". Where PRODUCT_DIRECTION.md already cites a primary doc, its link is reused here rather than re-verified.
+Method note: These notes come from about 20 web searches run on 2026-11-21, plus the repo's own `docs/research/2026-11-19-product-direction.md` (2026-11-19). Search results were summarized by the search tool. Many pricing figures come from third-party review and aggregator sites, not from vendor pricing pages, and are marked as such. No vendor pricing page was fetched directly. Treat every price as "check before quoting". Where PRODUCT_DIRECTION.md already cites a primary doc, its link is reused here rather than re-verified.
 
 ## Big platforms: what each offers (entry points, execution, models, memory, review, takeover, pricing, traction)
 
@@ -140,7 +140,7 @@ The top complaints are cost and usage limits, review burden, and reliability, wi
 - Kiro autonomous agent preview was criticized as "handcuffed" and unreliable relative to its vision — [lockhead.info](https://lockhead.info/blog/20260114-i-dont-need-an-autonomous-agent); [lumijure](https://www.lumijure.com/blogs/news/kiro-autonomous-agent-review/)
 - Linear-dispatched agents need better issue descriptions to perform well; Cursor and Codex rated more consistent (review roughly 200 days old) — [workmanagementhub](https://workmanagementhub.com/linear-agent-feature-deep-dive-2026/)
 - Shutdown churn is itself a complaint. Terragon users lost sandboxes, and Vibe Kanban users lost cloud issues and projects — [terragonlabs.com](https://www.terragonlabs.com/); [vibekanban.com](https://vibekanban.com/blog/shutdown)
-- Survey and observational evidence on review bottlenecks (Stack Overflow 2026, Chen & Stratton, NBER, GitLab/Harris) is already compiled in PRODUCT_DIRECTION.md — [PRODUCT_DIRECTION.md](../../PRODUCT_DIRECTION.md)
+- Survey and observational evidence on review bottlenecks (Stack Overflow 2026, Chen & Stratton, NBER, GitLab/Harris) is already compiled in PRODUCT_DIRECTION.md — [PRODUCT_DIRECTION.md](../2026-11-19-product-direction.md)
 
 ### Inferences
 - Pain is shifting from "can the agent write it" to "can I trust and afford it." That favors products that cut reviewer minutes and wasted runs over products that add more parallel agents.

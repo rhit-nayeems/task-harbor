@@ -5,7 +5,7 @@ import json
 import sys
 from pathlib import Path
 
-from .backlog import backlog_lock, parse_backlog, write_template
+from .backlog import backlog_lock, parse_backlog
 from .config import Config
 from .gitops import ensure_repo, git
 from .orchestrator import ManagerError, Orchestrator, validate_tasks
@@ -24,29 +24,26 @@ def _repo(value: str) -> Path:
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="task-harbor",
-        description="Run a coding backlog with Claude or GPT. With no command, open the dashboard.",
+        description="Run a coding backlog with Claude or GPT. With no command, open the workspace.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""Quick start (inside your Git repository):
   task-harbor demo           Try a scripted example without a provider
   task-harbor setup          Guided setup: provider, checks, and call limit
 
-Manual setup:
-  task-harbor init           Create config and sample backlog
-  # Edit BACKLOG.md and .manager/config.json
+Then:
+  task-harbor add-task       Add a task with acceptance criteria
   task-harbor validate       Check tasks without model calls
-  task-harbor doctor         Check agent connectivity (uses a model call)
   task-harbor manage         Start work (uses model calls)
-  task-harbor                Monitor from another terminal
+  task-harbor                Open the workspace to follow runs and review results
 
 Help: task-harbor guide | task-harbor COMMAND --help
-Dashboard keys: F1 help, Tab next pane, arrows select, r refresh, q quit.
 Python fallback: python -m task_harbor
 """,
     )
     p.add_argument("--version", action="version", version="%(prog)s 0.9.1")
     p.add_argument("--repo", type=_repo, default=Path.cwd(), help="Target Git repository (default: current directory)")
     sub = p.add_subparsers(dest="command")
-    p.set_defaults(command="tui", run_id=None)
+    p.set_defaults(command="workspace", run_id=None, demo=False, browser=False, no_open=False, port=0, implicit=True)
     sub.add_parser("guide", help="Show setup, usage, and troubleshooting instructions")
     demo = sub.add_parser("demo", help="Try a scripted bug fix with real tests; no provider or account needed")
     demo.add_argument("--output", type=Path, help="New directory for the sample repository (default: a temporary directory)")
@@ -83,15 +80,13 @@ Python fallback: python -m task_harbor
     delegation.add_argument("--draft-pr", metavar="BASE", help="Authorize a GitHub draft PR to this base branch after verification")
     delegation.add_argument("--remote", default="origin", help="Git push remote used for draft publication")
     delegation.add_argument("--confirmation", help=argparse.SUPPRESS)
-    tui = sub.add_parser("tui", help="Open the live terminal dashboard")
-    tui.add_argument("--run-id", help="Select a saved run")
     workspace = sub.add_parser("workspace", help="Open the graphical desktop workspace")
     workspace.add_argument("--browser", action="store_true", help="Use your browser instead of a native window")
     workspace.add_argument("--no-open", action="store_true", help="Print the local browser URL without opening it")
     workspace.add_argument("--port", type=int, default=0, help="Loopback port for browser preview")
     workspace.add_argument("--demo", action="store_true", help="Explore the workspace with sample data")
+    workspace.set_defaults(implicit=False)
 
-    sub.add_parser("init", help="Create .manager/config.json and a BACKLOG.md template if absent")
     sub.add_parser("doctor", help="Validate Git, backlog, configuration, and agent CLI connectivity")
     sub.add_parser("validate", help="Validate backlog structure and dependency graph without running agents")
     check = sub.add_parser("check", help="Read-only readiness audit; no model calls or project commands")
@@ -172,12 +167,14 @@ Python fallback: python -m task_harbor
     revise.add_argument("--task", required=True)
     revise.add_argument("--checkpoint", required=True)
     revise.add_argument("--review-time", required=True)
-    compare = sub.add_parser("compare", help="Prepare or run an opt-in direct-agent versus Task Harbor comparison")
+    pilot = sub.add_parser("pilot", help="Pilot measurement: direct-agent versus Task Harbor comparison trials")
+    trials = pilot.add_subparsers(dest="pilot_command", required=True)
+    compare = trials.add_parser("compare", help="Prepare or run an opt-in direct-agent versus Task Harbor comparison")
     compare.add_argument("--manifest", type=Path, required=True)
     compare.add_argument("--output", type=Path, required=True)
     compare.add_argument("--live", action="store_true", help="Consumes model usage in both arms")
     compare.add_argument("--repetitions", type=int, default=1)
-    outcome = sub.add_parser("compare-feedback", help="Record human outcome and effort for one comparison trial; no model calls")
+    outcome = trials.add_parser("feedback", help="Record human outcome and effort for one comparison trial; no model calls")
     outcome.add_argument("--experiment", type=Path, required=True)
     outcome.add_argument("--trial", required=True, help="Trial directory name, e.g. SEARCH-1-0-direct")
     outcome.add_argument("--outcome", choices=["accepted", "needs_changes", "rejected", "abandoned"], required=True)
@@ -186,7 +183,7 @@ Python fallback: python -m task_harbor
     outcome.add_argument("--repair-minutes", type=float, required=True)
     outcome.add_argument("--regressions", type=int, required=True, help="Regressions observed during human review")
     outcome.add_argument("--note", default="")
-    summary = sub.add_parser("compare-report", help="Summarize human acceptance, total effort, quality, and usage across both arms")
+    summary = trials.add_parser("report", help="Summarize human acceptance, total effort, quality, and usage across both arms")
     summary.add_argument("--experiment", type=Path, required=True)
     summary.add_argument("--json", action="store_true")
     summary.add_argument("--html", type=Path, help="Write a standalone HTML report")
@@ -196,20 +193,6 @@ Python fallback: python -m task_harbor
 def load_config(repo: Path) -> Config:
     path = repo / ".manager" / "config.json"
     return Config.load(path)
-
-
-def cmd_init(repo: Path) -> int:
-    ensure_repo(repo)
-    cfg = load_config(repo)
-    backlog = repo / cfg.backlog_file
-    if not backlog.exists():
-        write_template(backlog)
-        print(f"Created {backlog}")
-    else:
-        print(f"Kept existing {backlog}")
-    print(f"Config: {repo / cfg.manager_dir / 'config.json'}")
-    print("Next: edit BACKLOG.md, then run `task-harbor validate`, then `task-harbor doctor`.")
-    return 0
 
 
 def cmd_validate(repo: Path, cfg: Config) -> int:
@@ -319,28 +302,19 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "delegate":
             from .delegation import delegate
             return delegate(repo, args)
-        if args.command in {"compare-feedback", "compare-report"}:
+        if args.command == "pilot" and args.pilot_command in {"feedback", "report"}:
             from .pilot_reporting import run_command
             return run_command(args)
-        if args.command == "init":
-            return cmd_init(repo)
         if getattr(args, "run_id", None) is not None and (not args.run_id or any(c not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-" for c in args.run_id)):
             raise ValueError("Invalid run ID")
-        if args.command == "tui":
-            try:
-                import textual  # Check the optional extra before importing its dependencies.
-                from .tui import HarborApp
-            except ModuleNotFoundError as exc:
-                if exc.name != "textual":
-                    raise
-                raise ManagerError('Install the dashboard first: python -m pip install ".[ui]" (from the Task Harbor checkout)') from exc
-            HarborApp(repo, args.run_id).run()
-            return 0
         if args.command == "workspace":
             from .desktop import open_workspace
-            return open_workspace(None if args.demo else repo, browser=args.browser or args.no_open,
+            target = None if args.demo else repo
+            if getattr(args, "implicit", False) and git(repo, "rev-parse", "--is-inside-work-tree", check=False).stdout != "true":
+                target = None  # Outside a repository, open the workspace and let the user choose a project.
+            return open_workspace(target, browser=args.browser or args.no_open,
                                   auto_open=not args.no_open, port=args.port)
-        if args.command == "compare":
+        if args.command == "pilot":
             from .comparison import compare
             result = compare(args.manifest.resolve(), args.output.resolve(), live=args.live, repetitions=args.repetitions)
             print(json.dumps(result, indent=2))

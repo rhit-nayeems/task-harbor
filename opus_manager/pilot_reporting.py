@@ -146,7 +146,7 @@ def report_text(report):
 
 
 def run_command(args):
-    if args.command == "compare-feedback":
+    if args.pilot_command == "feedback":
         record_feedback(args)
         return 0
     report = comparison_report(args.experiment.resolve())

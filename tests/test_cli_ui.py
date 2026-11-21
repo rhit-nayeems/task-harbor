@@ -1,6 +1,5 @@
-import builtins
-
 from opus_manager.cli import main
+from opus_manager.gitops import git
 
 
 def test_guide_does_not_create_project_files(tmp_path, monkeypatch, capsys):
@@ -10,27 +9,21 @@ def test_guide_does_not_create_project_files(tmp_path, monkeypatch, capsys):
     assert not list(tmp_path.iterdir())
 
 
-def test_default_command_opens_dashboard(tmp_path, monkeypatch):
-    import sys
-    from types import SimpleNamespace
-
+def test_default_command_opens_workspace(tmp_path, monkeypatch):
     launched = []
 
-    class Dashboard:
-        def __init__(self, repo, run_id):
-            launched.append((repo, run_id))
+    def open_workspace(repo, **options):
+        launched.append((repo, options))
+        return 0
 
-        def run(self):
-            launched.append("started")
-
-    monkeypatch.setitem(sys.modules, "textual", SimpleNamespace())
-    monkeypatch.setitem(sys.modules, "opus_manager.tui", SimpleNamespace(HarborApp=Dashboard))
+    monkeypatch.setattr("opus_manager.desktop.open_workspace", open_workspace)
     monkeypatch.chdir(tmp_path)
+    assert main([]) == 0  # Outside a repository: open without a project.
+    git(tmp_path, "init", "-q")
     assert main([]) == 0
-    assert launched == [(tmp_path, None), "started"]
-    launched.clear()
     assert main(["--repo", str(tmp_path)]) == 0
-    assert launched == [(tmp_path, None), "started"]
+    assert [repo for repo, _ in launched] == [None, tmp_path, tmp_path]
+    assert launched[0][1] == {"browser": False, "auto_open": True, "port": 0}
 
 
 def test_public_module_entry_point():
@@ -40,17 +33,3 @@ def test_public_module_entry_point():
     result = subprocess.run([sys.executable, "-m", "task_harbor", "--help"], capture_output=True, text=True)
     assert result.returncode == 0
     assert "usage: task-harbor" in result.stdout
-
-
-def test_missing_ui_extra_has_install_hint(tmp_path, monkeypatch, capsys):
-    original = builtins.__import__
-
-    def without_textual(name, *args, **kwargs):
-        if name == "textual":
-            raise ModuleNotFoundError("No module named textual", name="textual")
-        return original(name, *args, **kwargs)
-
-    monkeypatch.setattr(builtins, "__import__", without_textual)
-    assert main(["--repo", str(tmp_path), "tui"]) == 2
-    assert 'pip install ".[ui]"' in capsys.readouterr().err
-    assert not list(tmp_path.iterdir())

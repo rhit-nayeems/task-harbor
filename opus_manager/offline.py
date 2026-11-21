@@ -40,7 +40,7 @@ def readiness(repo: Path) -> dict:
                                            "detail": str(exc)}], "model_calls": 0}
     configured = (repo / ".manager" / "config.json").is_file()
     add("Configuration", "pass" if configured else "warning",
-        "Configuration loaded." if configured else "Run task-harbor init to create a configuration.")
+        "Configuration loaded." if configured else "Run task-harbor setup to create a configuration.")
     if not shutil.which("git"):
         add("Git", "error", "Install Git and put it on PATH.")
     elif git(repo, "rev-parse", "--verify", "HEAD", check=False).code:

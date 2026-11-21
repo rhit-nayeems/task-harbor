@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from opus_manager.claude import ClaudeResult
+from opus_manager.agent import AgentResult as ClaudeResult
 from opus_manager.cli import main
 from opus_manager.config import Config
 from opus_manager.desktop import Workspace
@@ -115,7 +115,7 @@ def test_full_three_task_flow_and_periodic_review(tmp_path: Path):
     init_repo(repo)
     cfg = Config(qa_passes_per_code_review=3, keep_task_worktrees=False)
     manager = Orchestrator.start(repo, cfg)
-    manager.claude = FakeClaude()
+    manager.agent = FakeClaude()
     manager.run()
     assert manager.state.stop_reason == "all tasks complete"
     assert all(t.status == TaskStatus.COMPLETE for t in manager.state.tasks.values())
@@ -138,7 +138,7 @@ def test_human_takeover_reverifies_the_returned_worktree(tmp_path: Path, capsys)
     def command(name, *args):
         return main(["--repo", str(repo), name, "--run-id", run_id, *args])
 
-    manager.claude = StopAfterQA(manager.paths.run_dir)
+    manager.agent = StopAfterQA(manager.paths.run_dir)
     manager.run()
     task = manager.state.tasks["TASK-001"]
     previous_checkpoint = task.checkpoint_commit
@@ -195,7 +195,7 @@ def test_human_takeover_reverifies_the_returned_worktree(tmp_path: Path, capsys)
             return super().run(prompt, **kwargs)
 
     resumed = Orchestrator.resume(repo, cfg, run_id)
-    resumed.claude = VerifyEngineerEdit()
+    resumed.agent = VerifyEngineerEdit()
     resumed.run()
     task = resumed.state.tasks[task.task_id]
     assert task.status == TaskStatus.COMPLETE
@@ -222,7 +222,7 @@ def test_switch_agent_resumes_repair(tmp_path: Path, monkeypatch, capsys):
                                            "failures": ["Add a retry for a transient failure"]}))
             return super().run(prompt, **kwargs)
 
-    original.claude = StopBeforeRepair()
+    original.agent = StopBeforeRepair()
     original.run()
     assert original.state.paused
     task = original.state.tasks["TASK-001"]
@@ -444,7 +444,7 @@ def test_three_strike_clean_restart_uses_fresh_session(tmp_path: Path):
     cfg = Config(qa_passes_per_code_review=99, keep_task_worktrees=False)
     manager = Orchestrator.start(repo, cfg)
     fake = EscalationClaude()
-    manager.claude = fake
+    manager.agent = fake
     manager.run()
     task = manager.state.tasks["TASK-001"]
     assert task.status == TaskStatus.COMPLETE

@@ -27,7 +27,6 @@ class Config:
     max_turns_reviewer: int = 50
     max_turns_diagnosis: int = 50
     max_manager_cycles: int = 1000
-    scheduler: str = "deterministic"
     final_code_review: bool = False
     max_agent_calls: int | None = None
     max_task_agent_calls: int | None = None
@@ -86,8 +85,6 @@ class Config:
                     raise ValueError(f"Invalid {name}: {value!r}")
         if self.max_active_planners > 4:
             raise ValueError("max_active_planners cannot exceed 4")
-        if self.scheduler not in {"deterministic", "model"}:
-            raise ValueError("scheduler must be deterministic or model")
         if self.max_agent_calls is not None and (type(self.max_agent_calls) is not int or self.max_agent_calls < 1):
             raise ValueError("max_agent_calls must be a positive integer")
         if self.max_task_agent_calls is not None and (type(self.max_task_agent_calls) is not int or self.max_task_agent_calls < 1):

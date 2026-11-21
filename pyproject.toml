@@ -11,11 +11,10 @@ authors = [{name = "rhit-nayeems"}]
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
-dependencies = ["textual>=1,<2"]
+dependencies = []
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]
-ui = ["textual>=1,<2"]
 desktop = ["pywebview>=6,<7; sys_platform != 'linux'", "pywebview[qt]>=6,<7; sys_platform == 'linux'"]
 
 [project.urls]
@@ -24,8 +23,6 @@ Issues = "https://github.com/rhit-nayeems/task-harbor/issues"
 
 [project.scripts]
 task-harbor = "opus_manager.cli:main"
-opus-harbor = "opus_manager.cli:main"
-opus-manager = "opus_manager.cli:main"
 
 [project.gui-scripts]
 task-harbor-desktop = "opus_manager.desktop:main"

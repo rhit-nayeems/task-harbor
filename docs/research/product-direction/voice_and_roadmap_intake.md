@@ -1,6 +1,6 @@
 # Voice and roadmap intake for Task Harbor (state as of 2026-11-21)
 
-Scope note: this extends `docs/ROADMAP_INTAKE_RESEARCH.md` (GitHub sub-issues, Linear text-to-issues, Confluence-to-Jira; local preview/requeue/re-import loop) and `docs/DESKTOP_CAPTURE_RESEARCH.md` (whisper-cli invocation, WebView mic permissions, MediaRecorder to 16 kHz WAV, gh issue handoff). Those points are not repeated here. Search was limited to about 20 tool calls, so several named tools are in Gaps rather than covered.
+Scope note: this extends `docs/research/roadmap-intake.md` (GitHub sub-issues, Linear text-to-issues, Confluence-to-Jira; local preview/requeue/re-import loop) and `docs/research/desktop-capture.md` (whisper-cli invocation, WebView mic permissions, MediaRecorder to 16 kHz WAV, gh issue handoff). Those points are not repeated here. Search was limited to about 20 tool calls, so several named tools are in Gaps rather than covered.
 
 ## 1. How spec-driven tools decompose requirements into tasks, and how good the output is
 
@@ -91,7 +91,7 @@ There is no standard roadmap.md format. The working conventions are headings for
 - Kiro propagates requirement edits downstream with "Refine." — [Kiro docs](https://kiro.dev/docs/specs/feature-specs/requirements-first/)
 - Taskmaster's `--append` adds tasks from a new PRD without replacing the existing ones. That makes it additive, not a reconciliation. — [Task Master README](https://app.unpkg.com/task-master-ai@0.20.0/files/README-task-master.md)
 - Backlog.md puts the ID in the filename and in the task, so a renamed title doesn't break identity. — [GitHub MrLesk/Backlog.md](https://github.com/MrLesk/Backlog.md)
-- GitHub, Linear and Confluence/Jira intake and linking: covered in the existing `docs/ROADMAP_INTAKE_RESEARCH.md`.
+- GitHub, Linear and Confluence/Jira intake and linking: covered in the existing `docs/research/roadmap-intake.md`.
 
 ### Inferences (design for Task Harbor)
 - Stable IDs: on first import, write the assigned Task Harbor ID back into roadmap.md as an inline marker on the item, for example `- [ ] Add CSV export <!-- th:TH-042 -->` or a trailing `{#TH-042}`. Match on the marker first, then fall back to the current heading-path and title key. This fixes the case the existing note flags, where a title change or section move produces a new key. Write-back should be opt-in and shown as a diff before saving.

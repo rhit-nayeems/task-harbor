@@ -29,9 +29,9 @@ interruptions during repair and review. Run several repetitions of each case.
 
 Compare independently verified completion, regression failures, reported tokens,
 estimated cost, elapsed time, and operator interventions. Record model/CLI
-versions and configuration with each experiment. Compare deterministic versus
-model scheduling and optional final review on the same fixtures. Do not call an
-unverified or budget-stopped task successful, and do not treat missing cost as
+versions and configuration with each experiment. Compare optional final review
+on and off on the same fixtures. Do not call an unverified or budget-stopped
+task successful, and do not treat missing cost as
 zero. The offline JSON report exposes the base metrics for further analysis.
 
 For GPT, use `--provider codex --model gpt-6.1-sol --live` with an available
@@ -40,7 +40,7 @@ dollar cap; the Codex CLI does not expose the required cost-budget control.
 
 ## Compare a direct agent with Task Harbor
 
-`task-harbor compare` runs each task in two fresh clones at a pinned source commit.
+`task-harbor pilot compare` runs each task in two fresh clones at a pinned source commit.
 Both arms use the same configured provider, model, effort, task, and environment
 recipe. The direct arm is one agent invocation with its normal tool loop. Harbor
 uses its configured workflow. Ordering is shuffled with a fixed seed.
@@ -68,8 +68,8 @@ commit. Use a model available to your account:
 ```
 
 ```sh
-task-harbor compare --manifest comparison.json --output prepared
-task-harbor compare --manifest comparison.json --output experiment --repetitions 3 --live
+task-harbor pilot compare --manifest comparison.json --output prepared
+task-harbor pilot compare --manifest comparison.json --output experiment --repetitions 3 --live
 ```
 
 Preparation validates and saves the manifest and schedule without invoking agents
@@ -98,10 +98,10 @@ costs can be unavailable and must not be treated as free.
 After reviewing a trial's checkout and independent checks, record the outcome:
 
 ```sh
-task-harbor compare-feedback --experiment experiment --trial SEARCH-1-0-direct --outcome accepted --minutes 4 --supervision-minutes 3 --repair-minutes 0 --regressions 0
-task-harbor compare-report --experiment experiment
-task-harbor compare-report --experiment experiment --html comparison.html
-task-harbor compare-report --experiment experiment --json
+task-harbor pilot feedback --experiment experiment --trial SEARCH-1-0-direct --outcome accepted --minutes 4 --supervision-minutes 3 --repair-minutes 0 --regressions 0
+task-harbor pilot report --experiment experiment
+task-harbor pilot report --experiment experiment --html comparison.html
+task-harbor pilot report --experiment experiment --json
 ```
 
 Trial IDs are the directory names produced by the comparison runner. Outcomes

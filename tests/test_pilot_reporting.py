@@ -15,7 +15,7 @@ def experiment(root):
 
 
 def feedback(root, trial, outcome="accepted", minutes="2"):
-    return main(["compare-feedback", "--experiment", str(root), "--trial", trial,
+    return main(["pilot", "feedback", "--experiment", str(root), "--trial", trial,
                  "--outcome", outcome, "--minutes", minutes, "--supervision-minutes", "0",
                  "--repair-minutes", "0", "--regressions", "0"])
 
@@ -36,7 +36,7 @@ def test_complete_cohort_includes_failed_effort_and_latest_feedback(tmp_path):
     assert report["arms"]["harbor"]["independently_passing"] == 1
     assert report["arms"]["harbor"]["calls_without_cost"] == 2
     output = tmp_path / "report.html"
-    assert main(["compare-report", "--experiment", str(tmp_path), "--html", str(output)]) == 0
+    assert main(["pilot", "report", "--experiment", str(tmp_path), "--html", str(output)]) == 0
     assert "Direct agent" in output.read_text()
 
 
@@ -56,10 +56,10 @@ def test_missing_trials_stale_feedback_and_invalid_times_are_not_counted(tmp_pat
 
 
 def test_preparation_and_duplicate_results_cannot_be_reported_as_evidence(tmp_path):
-    assert main(["compare-report", "--experiment", str(tmp_path)]) == 2
+    assert main(["pilot", "report", "--experiment", str(tmp_path)]) == 2
     rows = experiment(tmp_path)
     atomic_write_json(tmp_path / "results.json", rows + rows[:1])
-    assert main(["compare-report", "--experiment", str(tmp_path)]) == 2
+    assert main(["pilot", "report", "--experiment", str(tmp_path)]) == 2
     atomic_write_json(tmp_path / "results.json", rows)
     (tmp_path / "schedule.json").unlink()
-    assert main(["compare-report", "--experiment", str(tmp_path)]) == 2
+    assert main(["pilot", "report", "--experiment", str(tmp_path)]) == 2

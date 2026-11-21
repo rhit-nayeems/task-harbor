@@ -4,8 +4,6 @@ Work through your team's Python maintenance backlog with Claude Code or Codex. T
 implements them in Git worktrees, runs your checks, and collects the results
 on a local branch for review. It does not push changes.
 
-![Terminal dashboard with sample run data](https://raw.githubusercontent.com/rhit-nayeems/task-harbor/main/docs/terminal-dashboard.svg)
-
 ## Install
 
 Requires Python 3.11+ and Git. To run agent tasks, install and sign in to
@@ -37,7 +35,7 @@ task-harbor setup
 The wizard asks for your provider, model, test command, and call limit. For a new
 backlog, it also collects your first task and acceptance criteria. It requires
 verification and defaults to 20 calls per run. Existing tasks are preserved.
-The dashboard's **Set up** form supports the same flow.
+In the workspace, **Set up this project** supports the same flow.
 
 For common Python and npm-based TypeScript projects, the CLI can fill in a
 verification recipe. Preview it before saving:
@@ -73,7 +71,7 @@ setup guide](docs/CONFIGURATION.md#issue-trackers) for credentials and URL forma
 Use `task-harbor project-issues BOARD_URL --query "status:Ready"` to find issue
 links on a GitHub Projects board.
 
-Choose **Delegate** in the dashboard to review and run just one queued task.
+Choose **Review and delegate** in the workspace to run just one queued task.
 Use the optional GitHub base branch field to authorize a draft PR after checks.
 The CLI supports the same workflow:
 
@@ -125,10 +123,10 @@ task-harbor manage
 `check` reads local configuration without calling a model. `manage` starts agent
 work and prints a run ID. Commit your project changes before starting; use
 `task-harbor preflight --run-checks` to test your configured checks first.
-`init` remains available for manual setup; its call limits default to unlimited.
-
-Open the dashboard with `task-harbor`. It shows saved runs and task progress;
-F1 opens help. Closing the dashboard does not stop a run.
+Open the workspace with `task-harbor`. It shows the ticket queue, saved runs,
+task progress, and evidence. It uses a native window when the `desktop` extra is
+installed (`python -m pip install "task-harbor[desktop]"`) and your browser
+otherwise. Closing the workspace does not stop a run.
 
 ## Review and resume
 
@@ -304,11 +302,7 @@ missing acceptance criteria before saving the batch. If the roadmap changes a
 queued ticket's prerequisites, review that change after the new prerequisites
 are queued.
 
-Use **Capture** to write or paste notes, record a short clip, or choose an
-audio file. Install [whisper.cpp](https://github.com/ggml-org/whisper.cpp) and set
-your local model path in **Voice settings**. Harbor transcribes locally and
-uses temporary storage for audio. Microphone availability depends on the
-desktop window's media permissions. You can edit the draft yourself or send
+Use **Capture** to write or paste notes. You can edit the draft yourself or send
 its text to the configured agent to structure it. Save a local ticket, download
 a Markdown document, or confirm the account and destination to publish a GitHub
 issue using the signed-in GitHub CLI.
@@ -336,7 +330,7 @@ Agents execute local commands. Git worktrees are not a security sandbox.
 - [Checks, task agreements, and review](https://github.com/rhit-nayeems/task-harbor/blob/main/docs/VERIFICATION.md)
 - [Compare with a direct agent](https://github.com/rhit-nayeems/task-harbor/blob/main/EVALUATION.md)
 - [Run a pilot](https://github.com/rhit-nayeems/task-harbor/blob/main/docs/PILOT.md)
-- [Architecture](https://github.com/rhit-nayeems/task-harbor/blob/main/ARCHITECTURE.md) · [Technical status](https://github.com/rhit-nayeems/task-harbor/blob/main/TECHNICAL_STATUS.md) · [Changelog](https://github.com/rhit-nayeems/task-harbor/blob/main/CHANGELOG.md)
+- [Architecture](https://github.com/rhit-nayeems/task-harbor/blob/main/ARCHITECTURE.md) · [Changelog](https://github.com/rhit-nayeems/task-harbor/blob/main/CHANGELOG.md)
 
 ## Contributing
 

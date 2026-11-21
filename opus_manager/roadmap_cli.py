@@ -63,13 +63,14 @@ def queue_selection(tickets: list[RoadmapTicket], picked: list[str]) -> tuple[li
 
 def _report(name, tickets, existing, extra, orphans, counts):
     sources = {task.source_id: task for task in existing.values() if task.source_id}
-    print(f"{name}: {summary_line(counts)}")
+    # Plain ASCII separators: Windows consoles may not use UTF-8.
+    print(f"{name}: {summary_line(counts).replace(' · ', ', ')}")
     for ticket in tickets:
         info = extra[ticket.id]
         queued = roadmap_match(sources, ticket)
         readiness = info["readiness"]
         chip = f"Queued {queued.task_id}" if queued else CHIPS[readiness["status"]]
-        print(f"  {chip:<14} {readiness['size']}  {ticket.title}  ({ticket.section or 'top'} · line {ticket.line})")
+        print(f"  {chip:<14} {readiness['size']}  {ticket.title}  ({ticket.section or 'top'}, line {ticket.line})")
         if not queued and readiness["question"] and readiness["status"] != READY:
             print(f"  {'':<14}    -> {readiness['question']}")
         if info["possible_duplicate"]:
@@ -149,7 +150,7 @@ def lint_command(repo: Path, args) -> int:
     terms = repo_terms(repo)
     results = [(task, assess_task(task, terms)) for task in pending]
     counts = {status: sum(result.status == status for _, result in results) for status in CHIPS}
-    print(" · ".join(f"{counts[status]} {CHIPS[status].lower()}" for status in CHIPS))
+    print(", ".join(f"{counts[status]} {CHIPS[status].lower()}" for status in CHIPS))
     for task, result in results:
         print(f"  {CHIPS[result.status]:<13} {result.size}  {task.task_id}  {task.title}")
         if result.question:

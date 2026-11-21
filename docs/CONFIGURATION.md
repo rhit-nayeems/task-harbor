@@ -13,7 +13,6 @@ the manager before editing them. Missing settings use the defaults in
 | `effort` | `medium` | Reasoning effort; supported values depend on the model |
 | `claude_bin` / `codex_bin` | `claude` / `codex` | CLI executable name or path |
 | `max_active_planners` | `4` | Concurrent planners, from 1 to 4 |
-| `scheduler` | `deterministic` | Select by priority/dependencies; `model` asks the agent to choose |
 | `verification_commands` | `[]` | Shell commands to run before task QA |
 | `verification_timeout_seconds` | `300` | Timeout for each verification command |
 | `agent_timeout_seconds` | `3600` | Timeout for each agent invocation |

@@ -61,7 +61,7 @@ task-harbor feedback --run-id RUN_ID --task TASK_ID --outcome accepted --minutes
 not zero. Supply explicit zero when no time was spent. Feedback entries append;
 do not log the same time twice. Task completion and model PASS are not human
 acceptance. For comparison-runner trials in either arm, use
-`compare-feedback` and `compare-report` as described in [Evaluation](../EVALUATION.md#record-human-outcomes-and-compare-effort).
+`pilot feedback` and `pilot report` as described in [Evaluation](../EVALUATION.md#record-human-outcomes-and-compare-effort).
 Keep equivalent records for tasks performed outside the runner.
 
 Measure human minutes per accepted task, including time spent on unsuccessful

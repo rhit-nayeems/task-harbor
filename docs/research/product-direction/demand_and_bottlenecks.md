@@ -1,6 +1,6 @@
 # Demand and bottlenecks for ticket-to-PR coding-agent orchestration (research as of 2026-11-21)
 
-Scope note: this extends `docs/PRODUCT_DIRECTION.md` (2026-11-19). That doc already cites Stack Overflow 2026 trust data, Chen & Stratton (Jellyfish), NBER w35275, DORA, METR, GitLab/Harris, Menlo, Stripe Minions, Ramp Inspect, Blink, Jellyfish Shipmate. Below, those are only re-cited where I verified or extracted new numbers. Labels: **[measured]** = observational/experimental data; **[survey]** = self-report; **[vendor]** = vendor claim or vendor docs; **[secondary]** = blog/aggregator, not verified against primary.
+Scope note: this extends `docs/research/2026-11-19-product-direction.md` (2026-11-19). That doc already cites Stack Overflow 2026 trust data, Chen & Stratton (Jellyfish), NBER w35275, DORA, METR, GitLab/Harris, Menlo, Stripe Minions, Ramp Inspect, Blink, Jellyfish Shipmate. Below, those are only re-cited where I verified or extracted new numbers. Labels: **[measured]** = observational/experimental data; **[survey]** = self-report; **[vendor]** = vendor claim or vendor docs; **[secondary]** = blog/aggregator, not verified against primary.
 
 ## 1. Measured bottlenecks after agent adoption
 

@@ -1,7 +1,5 @@
-import io
 import json
 import subprocess
-import wave
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -71,31 +69,6 @@ def test_capture_and_memory_are_durable_and_in_the_reviewed_brief(project, monke
     resumed = Orchestrator.resume(repo, cfg, manager.state.run_id)
     assert original_memory in task_context(resumed.state.tasks[task_id])
     assert "Use a named result type" not in task_context(resumed.state.tasks[task_id])
-
-
-def test_local_audio_uses_temporary_files(project, tmp_path, monkeypatch):
-    repo, cfg = project
-    model = tmp_path / "model.bin"
-    model.write_bytes(b"fixture")
-    capture.save_voice_settings(repo, cfg.manager_dir, "whisper-cli", str(model))
-    buffer = io.BytesIO()
-    with wave.open(buffer, "wb") as audio:
-        audio.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
-        audio.writeframes(b"\0" * 320)
-    observed = []
-
-    def transcriber(args, cwd, **kwargs):
-        assert args[:3] == ["whisper-cli", "-m", str(model)]
-        assert Path(args[4]).read_bytes() == buffer.getvalue()
-        observed.append(cwd)
-        Path(args[args.index("-of") + 1] + ".txt").write_text("Keep the loopback address.", encoding="utf-8")
-        return subprocess.CompletedProcess(args, 0)
-
-    monkeypatch.setattr(capture.subprocess, "run", transcriber)
-    assert capture.transcribe(repo, cfg.manager_dir, buffer.getvalue()) == "Keep the loopback address."
-    assert not observed[0].exists()
-    with pytest.raises(ValueError, match="supported WAV"):
-        capture.transcribe(repo, cfg.manager_dir, b"not audio")
 
 
 def test_issue_requires_current_account_and_content_and_records_one_post(project, monkeypatch):

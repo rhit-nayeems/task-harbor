@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Remove the Textual terminal dashboard and the `tui` command. `task-harbor` with no command now opens the workspace, in a native window with the `desktop` extra or in your browser otherwise. Textual is no longer a dependency.
+- Remove voice capture (whisper.cpp transcription, recording, and Voice settings). Typed notes capture remains.
+- Remove `init` (use `setup`), the `opus-harbor` and `opus-manager` command aliases, the model-based `scheduler` setting, and Claude-specific compatibility aliases. Existing configuration files that still set `scheduler` keep loading.
+- Move `compare`, `compare-feedback`, and `compare-report` to `task-harbor pilot compare`, `pilot feedback`, and `pilot report`.
+- Make `docs/PRODUCT_DIRECTION.md` the current direction; move earlier research to `docs/research/`. Remove the outdated technical and implementation status pages.
 - Check ticket readiness offline: fits one pull request, testable criteria, location, approach, and outside setup. Roadmap previews show Ready, Needs detail, or Human-only with one question and a size. Add `task-harbor lint`.
 - Flag possible duplicates of existing tickets in roadmap previews and leave them unselected. List tickets whose roadmap items were removed without deleting them.
 - Add Harbor IDs to roadmap items after a diff preview, from the desktop or with `task-harbor roadmap FILE --write-ids`, and link queued tickets to the new IDs so renames keep matching.

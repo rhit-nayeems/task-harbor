@@ -10,7 +10,7 @@
 
 ## Near-term direction for Task Harbor
 
-Task Harbor already previews local Markdown, lets operators edit and select candidates, queues them in bulk, and skips known sources on reimport. The parser derives the source key from the file name, heading path, and original title. Line shifts and edits to ticket details keep the match. A different file name or substantive upstream heading or title change can produce a new key. [Roadmap parser](../opus_manager/roadmap.py) · [Import tests](../tests/test_roadmap.py)
+Task Harbor already previews local Markdown, lets operators edit and select candidates, queues them in bulk, and skips known sources on reimport. The parser derives the source key from the file name, heading path, and original title. Line shifts and edits to ticket details keep the match. A different file name or substantive upstream heading or title change can produce a new key. [Roadmap parser](../../opus_manager/roadmap.py) · [Import tests](../../tests/test_roadmap.py)
 
 The product comparison suggests keeping the work item editable and giving its source a durable reference. For Task Harbor, finish that loop locally first.
 

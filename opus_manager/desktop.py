@@ -16,11 +16,11 @@ from hashlib import sha256
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
-from urllib.parse import parse_qs, unquote, urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 from .backlog import backlog_lock, dependency_errors, parse_backlog, unfinished_prerequisites, write_task_intent
-from .capture import (MAX_AUDIO_BYTES, draft_from_notes, github_issue_preview, open_capture, publish_github_issue,
-                      save_capture, save_draft, saved_captures, save_voice_settings, transcribe, voice_settings)
+from .capture import (draft_from_notes, github_issue_preview, open_capture, publish_github_issue, save_capture,
+                      save_draft, saved_captures)
 from .contracts import load_contracts, unanswered
 from .delegation import delegation_brief
 from .desktop_actions import cli_command, launch_run
@@ -30,7 +30,7 @@ from .issue_content import issue_draft
 from .memory import memory_revision, project_memory, save_memory
 from .models import TaskStatus
 from .offline import read_config, readiness
-from .onboarding import append_task, append_tasks, append_tasks_locked, existing_tasks, new_task, next_task_id, setup
+from .onboarding import append_task, append_tasks, existing_tasks, new_task, next_task_id, setup
 from .orchestrator import Orchestrator
 from .preflight import project_recipe
 from .recall import archive_lesson, read_recall_source, remember, search_recall
@@ -47,8 +47,7 @@ ASSETS = Path(__file__).with_name("workspace_assets")
 RUN_ID = re.compile(r"[A-Za-z0-9_-]+")
 MAX_ISSUE_BATCH = 5
 FILES = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
-         "/app.css": ("app.css", "text/css"), "/audio.js": ("audio.js", "text/javascript"),
-         "/pcm-processor.js": ("pcm-processor.js", "text/javascript")}
+         "/app.css": ("app.css", "text/css")}
 
 
 def _ensure_project(repo: Path) -> None:
@@ -628,11 +627,6 @@ class Workspace:
         if name == "archive-lesson":
             archive_lesson(repo, cfg.manager_dir, data["id"])
             return {"message": "Lesson archived."}
-        if name == "voice-settings":
-            return voice_settings(repo, cfg.manager_dir)
-        if name == "save-voice-settings":
-            save_voice_settings(repo, cfg.manager_dir, data["executable"], data["model"])
-            return {"message": "Local transcription configured."}
         if name == "draft-capture":
             return draft_from_notes(cfg, data["kind"], data["notes"])
         if name == "save-capture":
@@ -813,20 +807,6 @@ class WorkspaceHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self._local() or not self._authorized() or self.headers.get("Origin") != self.server.url:
             return self._json(403, {"error": "Reopen the workspace window to reconnect."})
-        if self.path == "/api/transcribe" and self.headers.get_content_type() == "audio/wav":
-            try:
-                size = int(self.headers.get("Content-Length", "0"))
-                if not 0 < size <= MAX_AUDIO_BYTES:
-                    raise ValueError("Choose an audio clip of up to two minutes.")
-                workspace = self.server.workspace
-                with workspace.lock:
-                    repo, cfg, _ = workspace._inputs()
-                    if unquote(self.headers.get("X-Harbor-Project", "")) != str(repo):
-                        raise ValueError("The open project changed. Open Capture again.")
-                self._json(200, {"text": transcribe(repo, cfg.manager_dir, self.rfile.read(size))})
-            except (ValueError, OSError, RuntimeError, KeyError, TypeError) as exc:
-                self._json(400, {"error": str(exc)})
-            return
         if self.path not in {"/api/action", "/api/issue-batch"} or self.headers.get_content_type() != "application/json":
             return self._json(400, {"error": "Invalid workspace action request."})
         try:
@@ -867,8 +847,11 @@ def open_workspace(repo: Path | None, *, browser: bool = False, auto_open: bool 
     if not browser:
         try:
             import webview
-        except ImportError as exc:
-            raise ValueError('Install the desktop extra with python -m pip install ".[desktop]".') from exc
+        except ImportError:
+            # The native window is optional; the same workspace runs in the default browser.
+            print('Opening the workspace in your browser. For a native window, install the desktop extra: '
+                  'python -m pip install "task-harbor[desktop]"', flush=True)
+            browser = True
     with WorkspaceServer(repo, port, preferences=preferences) as server:
         if browser:
             print(server.url, flush=True)
