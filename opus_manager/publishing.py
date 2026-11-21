@@ -139,6 +139,10 @@ def publish_task(repo: Path, run_id: str, task_id: str, base: str, remote: str, 
     body = draft_pr_body(report, task_id, include_local_details=False)
     task = next(item for item in report["tasks"] if item["id"] == task_id)
     remote_url, slug = publication_target(repo, remote, base)
+    source = re.fullmatch(rf"https://github\.com/{re.escape(slug)}/issues/([1-9][0-9]*)", task.get("source_url") or "", re.I)
+    if source:
+        # GitHub links the issue to the pull request and closes it when the pull request merges.
+        body += f"\nResolves #{source[1]}\n"
     if expected_repository and slug.lower() != expected_repository.lower():
         raise ValueError("The push remote no longer matches the repository approved for draft publication.")
     if expected_repository:

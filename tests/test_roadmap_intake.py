@@ -1,9 +1,12 @@
+import json
 from dataclasses import replace
 
 import pytest
 
 from opus_manager.backlog import parse_backlog, write_task_intent
 from opus_manager.cli import main
+from opus_manager.config import Config
+from opus_manager.models import TaskStatus
 from opus_manager.desktop import Workspace
 from opus_manager.gitops import git
 from opus_manager.offline import read_config
@@ -181,3 +184,62 @@ def test_cli_roadmap_writes_ids_queues_ready_items_and_lints(tmp_path, monkeypat
     assert main(["--repo", str(tmp_path), "lint"]) == 0
     assert main(["--repo", str(tmp_path), "lint", "--strict"]) == 1
     assert "Needs detail" in capsys.readouterr().out
+
+
+def test_suggestions_cover_only_items_without_criteria_and_are_bounded(tmp_path, monkeypatch, capsys):
+    workspace, path, backlog = project(tmp_path)
+    tickets = parse_roadmap("roadmap.md", PLAN)
+    search = next(t for t in tickets if t.title == "Improve search")
+    prompts = []
+
+    def fake_call(config, prompt):
+        prompts.append(prompt)
+        return json.dumps({"items": [
+            {"id": search.id[:16], "criteria": ["WHEN a query is empty THE SYSTEM SHALL show a message", "Case is ignored",
+                                                 "Results are sorted", "A fourth is dropped"]},
+            {"id": "not-a-real-id", "criteria": ["ignored"]},
+        ]})
+
+    monkeypatch.setattr("opus_manager.capture.draft_call", fake_call)
+    from opus_manager.roadmap_intake import suggest_criteria
+    suggestions = suggest_criteria(Config(), tickets)
+    assert suggestions == {search.id: ["WHEN a query is empty THE SYSTEM SHALL show a message", "Case is ignored",
+                                       "Results are sorted"]}
+    assert "Improve search" in prompts[0] and "Export invoices" not in prompts[0]
+
+    result = preview(workspace, PLAN)
+    answer = workspace.action({"action": "suggest-roadmap-criteria", "preview": result["preview"]})
+    assert answer["suggestions"] == {search.id: suggestions[search.id]}
+    assert not backlog.exists()  # Suggestions never queue anything.
+
+    monkeypatch.chdir(tmp_path)
+    capsys.readouterr()
+    assert main(["--repo", str(tmp_path), "roadmap", "docs/roadmap.md", "--suggest"]) == 0
+    out = capsys.readouterr().out
+    assert "suggested for Improve search: Case is ignored" in out and "are not queued" in out
+
+
+def test_accepted_tickets_are_ticked_done_and_not_reported_as_orphans(tmp_path, monkeypatch, capsys):
+    workspace, path, backlog = project(tmp_path)
+    queue(workspace, preview(workspace, PLAN), {"Export invoices", "Archive old reports"})
+    outcomes = {"RM-001": "accepted", "RM-002": "accepted"}
+    monkeypatch.setattr("opus_manager.desktop.ticket_ledger", lambda runs: {k: {"outcome": v} for k, v in outcomes.items()})
+    monkeypatch.setattr("opus_manager.roadmap_cli.ticket_ledger", lambda runs: {k: {"outcome": v} for k, v in outcomes.items()})
+    result = preview(workspace, PLAN)
+    assert result["mark_done"] == 2
+    diff = workspace.action({"action": "preview-roadmap-done", "preview": result["preview"]})
+    assert diff["count"] == 1  # The table row has no checkbox to tick.
+    assert "+- [x] Export invoices" in diff["diff"]
+    done = workspace.action({"action": "mark-roadmap-done", "preview": result["preview"]})
+    assert "- [x] Export invoices" in path.read_text(encoding="utf-8") == done["markdown"]
+
+    tasks = parse_backlog(backlog)
+    for task in tasks.values():
+        task.status = TaskStatus.COMPLETE
+    from opus_manager.roadmap_intake import orphaned
+    assert orphaned("roadmap.md", parse_roadmap("roadmap.md", done["markdown"]), tasks) == []
+
+    monkeypatch.chdir(tmp_path)
+    capsys.readouterr()
+    assert main(["--repo", str(tmp_path), "roadmap", "docs/roadmap.md", "--mark-done", "--yes"]) == 0
+    assert "No unchecked items with an accepted ticket." in capsys.readouterr().out

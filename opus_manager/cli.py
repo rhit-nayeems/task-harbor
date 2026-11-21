@@ -62,12 +62,17 @@ Python fallback: python -m task_harbor
     issue.add_argument("url", nargs="?", help="Full issue URL")
     issue.add_argument("--accept", action="append",
                        help="Observable acceptance criterion; repeat for multiple criteria (required with a URL)")
-    issue.add_argument("--label", help="Queue open GitHub issues with this label whose body lists acceptance criteria")
+    issue.add_argument("--label", help="Queue open issues with this label whose body lists acceptance criteria")
+    issue.add_argument("--tracker", choices=["github", "linear"], default="github",
+                       help="Where to find labeled issues (Linear needs LINEAR_API_KEY)")
     issue.add_argument("--limit", type=int, default=50, help="Most labeled issues to read (default 50)")
     roadmap = sub.add_parser("roadmap", help="Preview roadmap tickets with readiness and duplicates; optionally add IDs or queue")
     roadmap.add_argument("file", help="Markdown roadmap file")
     roadmap.add_argument("--write-ids", action="store_true", help="Show a diff, then add harbor-id markers to items")
     roadmap.add_argument("--queue-ready", action="store_true", help="Queue ready, non-duplicate items and their prerequisites")
+    roadmap.add_argument("--suggest", action="store_true",
+                         help="Ask the agent once for acceptance criteria for items that have none (one model call)")
+    roadmap.add_argument("--mark-done", action="store_true", help="Show a diff, then tick items whose ticket you accepted")
     roadmap.add_argument("--yes", action="store_true", help="Confirm without prompting")
     ledger = sub.add_parser("ledger", help="Human minutes, agent calls, and cost per accepted change; no model calls")
     ledger.add_argument("--json", action="store_true")
@@ -296,7 +301,7 @@ def main(argv: list[str] | None = None) -> int:
             if bool(args.url) == bool(args.label):
                 raise ValueError("Provide either an issue URL or --label, not both.")
             if args.label:
-                return import_labeled_issues(repo, args.label, limit=args.limit)
+                return import_labeled_issues(repo, args.label, limit=args.limit, tracker=args.tracker)
             if not args.accept:
                 raise ValueError("Provide at least one --accept criterion with an issue URL.")
             return import_issue(repo, args.url, args.accept)

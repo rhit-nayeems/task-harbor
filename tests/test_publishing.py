@@ -32,6 +32,8 @@ def test_publish_verifies_a_clean_patch_and_reuses_existing_draft(tmp_path, monk
     task = manager.state.tasks["TASK-001"]
     assert task.status == "COMPLETE"
     assert "BACKLOG.md" in git(repo, "diff", "--name-only", base, task.checkpoint_commit).stdout
+    task.source_url = "https://github.com/example/project/issues/7"  # Imported from an issue in the same repository.
+    manager._persist()
 
     url = "https://github.com/example/project.git"
 
@@ -56,6 +58,7 @@ def test_publish_verifies_a_clean_patch_and_reuses_existing_draft(tmp_path, monk
         text = Path(body).read_text(encoding="utf-8")
         assert sha in text and task.checkpoint_commit in text
         assert "Check 1 exited successfully" in text
+        assert "Resolves #7" in text
         assert str(sys.executable) not in text and "print(1)" not in text
         assert "draft=true" in args
         assert git(remote, "diff", "--name-only", base, sha).stdout == "TASK-001.txt"

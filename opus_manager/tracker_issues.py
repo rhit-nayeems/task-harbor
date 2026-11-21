@@ -304,7 +304,38 @@ def import_issue(repo: Path, url: str, criteria: list[str]) -> int:
     return 0
 
 
-def import_labeled_issues(repo: Path, label: str, *, limit: int = 50) -> int:
+def linear_labeled_issues(label: str, *, limit: int) -> list[IssueReference]:
+    """Open (not completed or canceled) Linear issues with ``label``."""
+    token = os.environ.get("LINEAR_API_KEY")
+    if not token:
+        raise ValueError("Set LINEAR_API_KEY to import Linear issues.")
+    if not label.strip() or label.splitlines() != [label] or not 0 < limit <= 250:
+        raise ValueError("Provide one label and a --limit from 1 to 250.")
+    result = _request_json("Linear", "https://api.linear.app/graphql",
+                           {"Authorization": token, "Content-Type": "application/json"}, {
+        "query": "query Labeled($label: String!, $first: Int!) { issues(first: $first, filter: { "
+                 "labels: { name: { eq: $label } }, state: { type: { nin: [\"completed\", \"canceled\"] } } }) "
+                 "{ nodes { id title url description } } }",
+        "variables": {"label": label, "first": limit},
+    })
+    data = result.get("data") if not result.get("errors") else None
+    nodes = ((data or {}).get("issues") or {}).get("nodes") if isinstance(data, dict) else None
+    if not isinstance(nodes, list):
+        raise ValueError("Linear did not return an issue list. Check the label and workspace access.")
+    issues = []
+    for node in nodes:
+        url = node.get("url") if isinstance(node, dict) else None
+        source = _url_parts(url) if isinstance(url, str) else None
+        link = LINEAR_PATH.fullmatch(source.path.rstrip("/")) if source and source.hostname == "linear.app" else None
+        issue_id, title = (node.get("id"), node.get("title")) if isinstance(node, dict) else (None, None)
+        if not link or not isinstance(issue_id, str) or not re.fullmatch(r"[a-zA-Z0-9-]+", issue_id) or not isinstance(title, str):
+            raise ValueError("Linear returned an invalid issue record.")
+        issues.append(IssueReference(f"linear:{issue_id}", f"LIN-{link['key']}", title, f"https://linear.app{source.path}",
+                                     issue_text(node.get("description"))))
+    return issues
+
+
+def import_labeled_issues(repo: Path, label: str, *, limit: int = 50, tracker: str = "github") -> int:
     """Queue every open issue with ``label`` whose body states acceptance criteria.
 
     Run it on a schedule (cron or Task Scheduler) to pick up newly labeled issues without
@@ -314,12 +345,12 @@ def import_labeled_issues(repo: Path, label: str, *, limit: int = 50) -> int:
     from .github_issues import labeled_issues
     from .issue_content import issue_draft
     ensure_repo(repo)
-    issues = labeled_issues(repo, label, limit=limit)
+    issues = labeled_issues(repo, label, limit=limit) if tracker == "github" else linear_labeled_issues(label, limit=limit)
     pulls = _open_pulls_or_none(repo)
     added_count = 0
     for issue in issues:
         draft = issue_draft(issue)
-        name = f"#{issue.url.rsplit('/', 1)[-1]} {draft['title']}"
+        name = (f"#{issue.url.rsplit('/', 1)[-1]}" if tracker == "github" else issue.task_prefix.removeprefix("LIN-")) + f" {draft['title']}"
         if pulls and (pr := _matching_pull_request(issue.title, pulls)):
             print(f"Skipped {name}: open pull request #{pr['number']} looks like the same work ({pr['url']}).")
             continue
@@ -332,7 +363,7 @@ def import_labeled_issues(repo: Path, label: str, *, limit: int = 50) -> int:
             added_count += 1
             print(f"Queued {task_id}: {draft['title']}")
     already = len(issues) - added_count
-    print(f"{added_count} queued from {len(issues)} open issues labeled '{label}'"
+    print(f"{added_count} queued from {len(issues)} open {'GitHub' if tracker == 'github' else 'Linear'} issues labeled '{label}'"
           + (f"; {already} skipped or already queued." if already else "."))
     if pulls is None:
         print("Open pull requests could not be checked for duplicates.")

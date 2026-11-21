@@ -136,3 +136,35 @@ def test_import_rejects_unconfigured_hosts_and_failed_requests(tmp_path, monkeyp
     assert (repo / "BACKLOG.md").read_bytes() == backlog
     stderr = capsys.readouterr().err
     assert "HTTP 302" in stderr and "test-secret" not in stderr
+
+
+def test_linear_label_import_queues_open_issues_with_criteria(tmp_path, monkeypatch, capsys):
+    from opus_manager import github_issues
+    repo = tmp_path / "repo"
+    init_repo(repo)
+    nodes = [
+        {"id": "aaaa-1111", "title": "Show a message for empty search", "url": "https://linear.app/team/issue/ENG-5/empty",
+         "description": "Acceptance criteria:\n- An empty search shows a message"},
+        {"id": "bbbb-2222", "title": "Polish settings", "url": "https://linear.app/team/issue/ENG-6/polish", "description": ""},
+    ]
+    requests = []
+
+    def request_json(provider, url, headers, payload=None):
+        requests.append(payload)
+        assert provider == "Linear" and headers["Authorization"] == "linear-test"
+        return {"data": {"issues": {"nodes": nodes}}}
+
+    monkeypatch.setattr(tracker_issues, "_request_json", request_json)
+    monkeypatch.setattr(github_issues, "_github_json", lambda *args, **kwargs: [])
+    monkeypatch.delenv("LINEAR_API_KEY", raising=False)
+    prefix = ["--repo", str(repo), "import-issue", "--label", "harbor", "--tracker", "linear"]
+    assert main(prefix) == 2
+    assert "LINEAR_API_KEY" in capsys.readouterr().err
+    monkeypatch.setenv("LINEAR_API_KEY", "linear-test")
+    assert main(prefix) == 0
+    out = capsys.readouterr().out
+    assert requests[0]["variables"] == {"label": "harbor", "first": 50}
+    assert "Skipped ENG-6 Polish settings: add an 'Acceptance criteria' list" in out
+    assert "1 queued from 2 open Linear issues labeled 'harbor'" in out
+    task, = [t for t in parse_backlog(repo / "BACKLOG.md").values() if t.source_id]
+    assert task.source_id == "linear:aaaa-1111" and task.acceptance_criteria == ["An empty search shows a message"]

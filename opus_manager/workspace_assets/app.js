@@ -900,7 +900,7 @@ function readinessChips(readiness) {
     ${readiness.status === "ready" && fit ? `<span class="chip chip-fit-${escape(readiness.fit)}" title="Agent pull requests for docs, CI, dependency, and test work merge most often">${fit}</span>` : ""}</span>`;
 }
 
-function roadmapExtras(project, filename, {orphans = [], write_ids: writeIds}) {
+function roadmapExtras(project, filename, {orphans = [], write_ids: writeIds, mark_done: done = 0}) {
   const orphanRows = orphans.map((row) => `<li class="roadmap-row roadmap-queued"><div class="roadmap-match">
       <div><strong>${escape(row.title)}</strong><p class="micro muted">${escape(row.task_id)} · ${row.started ? "Work started" : "Not started"} · Kept in the queue</p></div>
       <button type="button" class="button secondary" data-roadmap-open="${escape(row.task_id)}">Open ticket</button></div></li>`).join("");
@@ -908,8 +908,22 @@ function roadmapExtras(project, filename, {orphans = [], write_ids: writeIds}) {
     ? `<div class="roadmap-heading"><p class="micro muted">Add Harbor IDs so tickets stay matched when items are renamed or moved.</p>
         <button type="button" class="button secondary" id="roadmap-write-ids">Add IDs to ${escape(writeIds.path)}</button></div>`
     : `<p class="micro muted">To keep tickets matched when items move, run <code>task-harbor roadmap PATH --write-ids</code> or add <code>&lt;!-- harbor-id: … --&gt;</code> by hand.</p>`;
+  const doneButton = done ? `<div class="roadmap-heading"><p class="micro muted">${done} accepted ${done === 1 ? "ticket is" : "tickets are"} still unchecked in the file.</p>
+      <button type="button" class="button secondary" id="roadmap-mark-done">Mark ${done} done</button></div>` : "";
   return `${orphans.length ? `<h3 class="micro roadmap-group">No longer in this roadmap · ${orphans.length}</h3>
-    <ul class="roadmap-list">${orphanRows}</ul>` : ""}${ids}`;
+    <ul class="roadmap-list">${orphanRows}</ul>` : ""}${ids}${doneButton}`;
+}
+
+async function markRoadmapDone(project, filename, preview) {
+  const plan = await api("/api/action", {action: "preview-roadmap-done", project, preview});
+  showDialog(`Mark accepted items done in ${plan.path}`, `
+    <p class="muted">Harbor will tick ${plan.count} ${plan.count === 1 ? "item" : "items"} whose ticket you accepted. Nothing else in the file changes.</p>
+    <pre class="diff">${escape(plan.diff)}</pre>`, `Mark ${plan.count} done`, async () => {
+      const result = await api("/api/action", {action: "mark-roadmap-done", project, preview});
+      notice(result.message);
+      await refresh();
+      reviewRoadmap(project, filename, await api("/api/action", {action: "preview-roadmap", project, filename, markdown: result.markdown}));
+    });
 }
 
 async function writeRoadmapIds(project, filename, preview) {
@@ -963,7 +977,9 @@ function reviewRoadmap(project, filename, result) {
   };
   showDialog("Review roadmap tickets", `
     <div class="roadmap-heading"><strong>${escape(filename)}</strong><button class="button secondary" id="roadmap-change" type="button">Change file</button></div>
-    ${result.summary ? `<p class="roadmap-counts"><strong>${escape(result.summary)}</strong></p>` : ""}
+    ${result.summary ? `<div class="roadmap-heading"><p class="roadmap-counts"><strong>${escape(result.summary)}</strong></p>
+      ${tickets.some((ticket) => !ticket.queued_task && !ticket.criteria.length)
+        ? '<button type="button" class="button secondary" id="roadmap-suggest">Suggest criteria</button>' : ""}</div>` : ""}
     <p class="muted" id="roadmap-summary">${summary()}</p>
     <ul class="roadmap-list">${rows}</ul>
     ${roadmapExtras(project, filename, result)}
@@ -1084,6 +1100,40 @@ function reviewRoadmap(project, filename, result) {
     $("search").value = "";
     dialog.close();
     refresh();
+  });
+  $("roadmap-suggest")?.addEventListener("click", async (event) => {
+    event.target.disabled = true;
+    event.target.textContent = "Asking the agent…";
+    try {
+      const {suggestions} = await api("/api/action", {action: "suggest-roadmap-criteria", project, preview});
+      const rows = [];
+      tickets.forEach((ticket, i) => {
+        const field = list.querySelector(`textarea[name="criteria-${i}"]`);
+        if (!field || field.value.trim() || !suggestions[ticket.id]) return;
+        field.value = suggestions[ticket.id].join("\n");
+        rows.push(field.closest("[data-roadmap-item]"));
+      });
+      const filled = rows.length;
+      update();
+      for (const row of rows) row?.querySelector("[data-roadmap-status]")?.replaceChildren("Suggested · review");
+      event.target.textContent = filled ? `Suggested for ${filled}` : "No suggestions";
+      notice(filled ? "Review each suggestion before adding the ticket. Suggested tickets stay unselected." : "The agent returned no usable suggestions.");
+    } catch (error) {
+      event.target.disabled = false;
+      event.target.textContent = "Suggest criteria";
+      $("dialog-error").textContent = error.message;
+      $("dialog-error").hidden = false;
+    }
+  });
+  $("roadmap-mark-done")?.addEventListener("click", async (event) => {
+    event.target.disabled = true;
+    try {
+      await markRoadmapDone(project, filename, preview);
+    } catch (error) {
+      $("dialog-error").textContent = error.message;
+      $("dialog-error").hidden = false;
+      event.target.disabled = false;
+    }
   });
   $("roadmap-write-ids")?.addEventListener("click", async (event) => {
     event.target.disabled = true;

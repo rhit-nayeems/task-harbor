@@ -78,7 +78,13 @@ adds newly labeled issues, so you can run it on a schedule:
 
 ```sh
 task-harbor import-issue --label harbor
+task-harbor import-issue --label harbor --tracker linear
 ```
+
+Linear import needs `LINEAR_API_KEY` and reads open issues (not completed or
+canceled) with that label. A draft pull request for an issue from the same GitHub
+repository says `Resolves #N`, so GitHub links them and closes the issue when the
+pull request merges.
 
 Both forms check open pull requests first. An issue whose title matches an open
 pull request is skipped when importing by label and noted when importing by URL,
@@ -311,6 +317,13 @@ task-harbor roadmap docs/roadmap.md
 task-harbor roadmap docs/roadmap.md --write-ids --queue-ready
 task-harbor lint
 ```
+
+For items without acceptance criteria, **Suggest criteria** in the preview (or
+`task-harbor roadmap FILE --suggest`) asks the agent once for one to three
+observable criteria per item. Suggestions fill the empty fields for you to edit;
+those tickets stay unselected until you choose them. Once you accept a ticket's
+change, **Mark done** (or `--mark-done`) shows a diff and ticks its `- [ ]` item
+in the roadmap. Roadmap status follows your acceptance, never an agent's claim.
 
 `--queue-ready` queues ready items that are not possible duplicates, plus any
 prerequisites with acceptance criteria. Both options show what will change and

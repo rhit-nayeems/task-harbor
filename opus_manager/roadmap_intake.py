@@ -8,6 +8,7 @@ outside setup is the work coding agents finish and reviewers accept.
 from __future__ import annotations
 
 import difflib
+import json
 import os
 import re
 import tempfile
@@ -54,6 +55,7 @@ QUESTIONS = {
     "direction": "What approach should the agent take?",
 }
 DUPLICATE_THRESHOLD = 0.72
+MAX_SUGGESTIONS = 20
 # Ticket kinds in precedence order. Agent pull requests for docs, CI, build, and dependency
 # work merge most often; bug fixes less, and performance work least (arXiv 2601.15195).
 KINDS = (
@@ -175,6 +177,58 @@ def possible_duplicate(title: str, tasks: dict[str, BacklogTask], exclude: set[s
     return best
 
 
+def suggest_criteria(config, tickets: list[RoadmapTicket]) -> dict[str, list[str]]:
+    """Ask once for 1-3 observable criteria per item that has none. Suggestions are never queued unreviewed."""
+    from .agent import extract_json
+    from .capture import draft_call
+    missing = [ticket for ticket in tickets if not ticket.criteria][:MAX_SUGGESTIONS]
+    if not missing:
+        return {}
+    items = [{"id": ticket.id[:16], "title": ticket.title, "section": ticket.section, "details": ticket.details[:12]}
+             for ticket in missing]
+    prompt = (
+        "Propose acceptance criteria for roadmap items that have none. For each item, write one to three "
+        "observable criteria a test or reviewer could check, such as WHEN <condition> THE SYSTEM SHALL <behavior>. "
+        "Use only facts in the item; do not invent scope. Use no tools. Produce only a JSON object "
+        '{"items": [{"id": "<id>", "criteria": ["..."]}]} with the ids given.\n\n'
+        + json.dumps({"items": items}, ensure_ascii=False))
+    reply = extract_json(draft_call(config, prompt))
+    by_prefix = {ticket.id[:16]: ticket.id for ticket in missing}
+    suggestions = {}
+    for item in reply.get("items", []) if isinstance(reply.get("items"), list) else []:
+        identity = by_prefix.get(item.get("id")) if isinstance(item, dict) else None
+        criteria = item.get("criteria") if identity else None
+        if not isinstance(criteria, list):
+            continue
+        lines = [" ".join(c.split()) for c in criteria if isinstance(c, str) and c.strip() and len(c) <= 300][:3]
+        if lines:
+            suggestions[identity] = lines
+    return suggestions
+
+
+def accepted_items(filename: str, tickets: list[RoadmapTicket], tasks: dict[str, BacklogTask], outcomes: dict[str, str]) -> list[RoadmapTicket]:
+    """Unchecked roadmap items whose ticket a human accepted."""
+    sources = {task.source_id: task for task in tasks.values() if task.source_id}
+    return [ticket for ticket in tickets
+            if (task := roadmap_match(sources, ticket)) and outcomes.get(task.task_id) == "accepted"]
+
+
+def plan_mark_done(filename: str, markdown: str, done: list[RoadmapTicket]) -> WriteBack:
+    """Tick `- [ ]` for accepted items. Only checkbox items change; status follows human acceptance."""
+    bom = "\ufeff" if markdown.startswith("\ufeff") else ""
+    lines = markdown[len(bom):].splitlines(keepends=True)
+    changed, skipped = [], []
+    for ticket in done:
+        raw = lines[ticket.line - 1]
+        updated = re.sub(r"^(\s*(?:[-+*]|\d+[.)])\s+)\[ \]", r"\1[x]", raw, count=1)
+        if updated == raw:
+            skipped.append(ticket)
+            continue
+        lines[ticket.line - 1] = updated
+        changed.append((ticket, "done"))
+    return WriteBack(bom + "".join(lines), changed, skipped)
+
+
 def roadmap_match(sources: dict[str, BacklogTask], candidate: RoadmapTicket) -> BacklogTask | None:
     return sources.get(f"roadmap:{candidate.id}") or (
         sources.get(f"roadmap:{candidate.legacy_id}") if candidate.legacy_id else None
@@ -200,7 +254,8 @@ def orphaned(filename: str, candidates: list[RoadmapTicket], tasks: dict[str, Ba
     rows = []
     for task in tasks.values():
         label = (task.source_label or "").split(" · ")[0]
-        if task.source_id and task.source_id.startswith("roadmap:") and label == filename and task.source_id not in known:
+        if (task.source_id and task.source_id.startswith("roadmap:") and label == filename
+                and task.source_id not in known and task.status != TaskStatus.COMPLETE):
             rows.append({"task_id": task.task_id, "title": task.title, "status": str(task.status),
                          "started": task.status != TaskStatus.UNPLANNED})
     return rows

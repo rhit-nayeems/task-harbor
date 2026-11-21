@@ -11,7 +11,7 @@ item, or task-harbor import-issue --label harbor to queue every open GitHub
 issue with that label. Use task-harbor project-issues BOARD_URL to find issues
 on a GitHub board.
 Use task-harbor roadmap FILE to preview roadmap tickets with readiness and
-duplicates; add --write-ids or --queue-ready to act. task-harbor lint checks
+duplicates; add --suggest, --write-ids, --queue-ready, or --mark-done to act. task-harbor lint checks
 queued tickets for agent readiness without model calls.
 Choose Review and delegate in the workspace to run a single queued task. In
 the terminal, use task-harbor delegate --task TASK_ID --preview.

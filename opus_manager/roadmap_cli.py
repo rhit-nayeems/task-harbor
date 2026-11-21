@@ -8,9 +8,10 @@ from .models import TaskStatus
 from .offline import read_config
 from .onboarding import existing_tasks
 from .roadmap import MAX_FILE_BYTES, RoadmapTicket, parse_roadmap, stable_roadmap_id
-from .roadmap_intake import (HUMAN_ONLY, NEEDS_DETAIL, READY, assess_task, build_roadmap_tasks, link_written_ids,
-                             plan_write_back, preview_rows, queue_roadmap_tasks, repo_terms, roadmap_match,
-                             summary_line, write_roadmap_file)
+from .ledger import ticket_ledger
+from .roadmap_intake import (HUMAN_ONLY, NEEDS_DETAIL, READY, accepted_items, assess_task, build_roadmap_tasks,
+                             link_written_ids, plan_mark_done, plan_write_back, preview_rows, queue_roadmap_tasks,
+                             repo_terms, roadmap_match, suggest_criteria, summary_line, write_roadmap_file)
 from .state import load_state
 
 CHIPS = {READY: "Ready", NEEDS_DETAIL: "Needs detail", HUMAN_ONLY: "Human-only"}
@@ -100,6 +101,31 @@ def roadmap_command(repo: Path, args) -> int:
     existing = existing_tasks(backlog)
     extra, orphans, counts = preview_rows(path.name, tickets, existing, terms)
     _report(path.name, tickets, existing, extra, orphans, counts)
+
+    if args.suggest:
+        suggestions = suggest_criteria(cfg, tickets)
+        if not suggestions:
+            print("No items without acceptance criteria." if all(t.criteria for t in tickets)
+                  else "The agent returned no usable suggestions.")
+        for ticket in tickets:
+            for line in suggestions.get(ticket.id, []):
+                print(f"  suggested for {ticket.title}: {line}")
+        if suggestions:
+            print("Suggestions are not queued. Copy the ones you agree with under 'Acceptance criteria' in the roadmap,"
+                  " or accept them in the workspace.")
+
+    if args.mark_done:
+        outcomes = {task: row["outcome"] for task, row in ticket_ledger(repo / cfg.manager_dir / "runs").items()}
+        plan = plan_mark_done(path.name, markdown, accepted_items(path.name, tickets, existing, outcomes))
+        if not plan.assigned:
+            print("No unchecked items with an accepted ticket.")
+        else:
+            name = path.relative_to(repo).as_posix() if path.is_relative_to(repo) else path.name
+            print(plan.diff(markdown, name), end="")
+            if _confirm(f"Mark {len(plan.assigned)} accepted items done in {path.name}?", args.yes):
+                write_roadmap_file(path, markdown, plan.markdown)
+                print(f"Marked {len(plan.assigned)} items done.")
+                markdown = plan.markdown
 
     if args.write_ids:
         plan = plan_write_back(path.name, markdown)

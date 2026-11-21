@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Suggest acceptance criteria for roadmap items that have none with one agent call, from the preview's **Suggest criteria** button or `task-harbor roadmap FILE --suggest`. Suggestions are never queued unreviewed.
+- Tick roadmap checkboxes for items whose ticket a human accepted, after a diff, from the preview or with `--mark-done`. Completed tickets are no longer listed as missing from the roadmap.
+- Add `task-harbor import-issue --label LABEL --tracker linear` for open Linear issues with a label.
+- Link draft pull requests to the GitHub issue they came from with `Resolves #N` when the issue is in the same repository.
 - Add `task-harbor import-issue --label LABEL` to queue every open GitHub issue with a label whose body lists acceptance criteria. Repeated runs add only new issues, so it can run on a schedule as polling intake.
 - Check open pull requests during import: skip labeled issues that match an open pull request, and note a match when importing by URL.
 - Mark evidence stale when the task branch or worktree changes after verification, or the integration branch loses the verified merge. Stale changes cannot be accepted from the workspace or the CLI.

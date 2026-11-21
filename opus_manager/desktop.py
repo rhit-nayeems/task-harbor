@@ -38,7 +38,8 @@ from .preflight import project_recipe
 from .recall import archive_lesson, read_recall_source, remember, search_recall
 from .revisions import revision_available
 from .roadmap import parse_roadmap, source_fingerprint
-from .roadmap_intake import (build_roadmap_tasks, link_written_ids, locate_roadmap, plan_write_back, preview_rows,
+from .roadmap_intake import (accepted_items, build_roadmap_tasks, link_written_ids, locate_roadmap, plan_mark_done,
+                             plan_write_back, preview_rows, suggest_criteria,
                              queue_roadmap_tasks, repo_terms, roadmap_match as _roadmap_match,
                              roadmap_references as _roadmap_references, summary_line, write_roadmap_file)
 from .reporting import load_feedback, run_report
@@ -355,13 +356,16 @@ class Workspace:
                 row.update(extra[row["id"]])
             located = locate_roadmap(repo, filename, data["markdown"]) if tickets else None
             needs_ids = sum(ticket.legacy_id is None for ticket in tickets)
+            outcomes = {task: row["outcome"] for task, row in ticket_ledger(runs).items()}
+            done = len(accepted_items(filename, tickets, existing, outcomes)) if located else 0
             preview = secrets.token_urlsafe(24)
             if tickets:
                 if len(self.roadmaps) >= 8:
                     del self.roadmaps[next(iter(self.roadmaps))]
                 self.roadmaps[preview] = (filename, candidates, data["markdown"], located)
             return {"preview": preview, "tickets": rows, "orphans": orphans, "counts": counts, "summary": summary_line(counts),
-                    "write_ids": {"path": located.relative_to(repo).as_posix() if located else None, "missing": needs_ids}}
+                    "write_ids": {"path": located.relative_to(repo).as_posix() if located else None, "missing": needs_ids},
+                    "mark_done": done}
 
         preview = data.get("preview")
         saved_preview = self.roadmaps.get(preview) if isinstance(preview, str) else None
@@ -370,6 +374,25 @@ class Workspace:
         filename, candidates, markdown, located = saved_preview
         if data["action"] in {"preview-roadmap-ids", "write-roadmap-ids"}:
             return self._roadmap_ids(data, repo, runs, path, filename, markdown, located, preview)
+        if data["action"] == "suggest-roadmap-criteria":
+            return {"suggestions": suggest_criteria(cfg, list(candidates.values()))}
+        if data["action"] in {"preview-roadmap-done", "mark-roadmap-done"}:
+            if located is None:
+                raise ValueError(f"Harbor could not find {filename} in this repository with the same content. "
+                                 "Run task-harbor roadmap PATH --mark-done instead.")
+            outcomes = {task: row["outcome"] for task, row in ticket_ledger(runs).items()}
+            plan = plan_mark_done(filename, markdown, accepted_items(filename, list(candidates.values()),
+                                                                     existing_tasks(path), outcomes))
+            if not plan.assigned:
+                raise ValueError("No unchecked items in this roadmap have an accepted ticket.")
+            relative = located.relative_to(repo).as_posix()
+            if data["action"] == "preview-roadmap-done":
+                return {"diff": plan.diff(markdown, relative), "count": len(plan.assigned), "path": relative}
+            write_roadmap_file(located, markdown, plan.markdown)
+            self.roadmaps.pop(preview, None)
+            count = len(plan.assigned)
+            return {"message": f"Marked {count} accepted {'item' if count == 1 else 'items'} done in {relative}.",
+                    "markdown": plan.markdown, "filename": filename}
         if data["action"] == "update-roadmap-ticket":
             identity = data.get("id")
             if not isinstance(identity, str) or identity not in candidates:
@@ -587,7 +610,8 @@ class Workspace:
             if isinstance(saved, dict) and all(isinstance(saved.get(key), str) for key in ("url", "query")):
                 return {"url": saved["url"], "query": saved["query"]}
             return {}
-        if name in {"preview-roadmap", "queue-roadmap", "update-roadmap-ticket", "preview-roadmap-ids", "write-roadmap-ids"}:
+        if name in {"preview-roadmap", "queue-roadmap", "update-roadmap-ticket", "preview-roadmap-ids", "write-roadmap-ids",
+                    "suggest-roadmap-criteria", "preview-roadmap-done", "mark-roadmap-done"}:
             return self._roadmap_action(data, repo, cfg, runs)
         if name == "edit-ticket":
             return self._edit_ticket(data, repo, cfg, runs)

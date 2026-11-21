@@ -174,7 +174,7 @@ def test_label_import_queues_issues_with_criteria_and_skips_duplicates(tmp_path,
     assert calls[0][:8] == ["gh", "issue", "list", "--state", "open", "--label", "harbor", "--limit"]
     assert "Skipped #2 Polish the settings page: add an 'Acceptance criteria' list" in out
     assert "Skipped #3 Add CSV export for invoices: open pull request #9" in out
-    assert "1 queued from 3 open issues labeled 'harbor'; 2 skipped or already queued." in out
+    assert "1 queued from 3 open GitHub issues labeled 'harbor'; 2 skipped or already queued." in out
     task, = [task for task in parse_backlog(repo / "BACKLOG.md").values() if task.source_url]
     assert task.source_url == base + "1" and task.acceptance_criteria == ["An empty search shows a message", "Existing tests pass"]
     assert main([*prefix, "--label", "harbor"]) == 0  # Polling again does not queue the same issue twice.

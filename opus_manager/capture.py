@@ -49,18 +49,9 @@ def capture_fields(data: dict, kind: str) -> dict:
     return {"title": title, "body": body, "criteria": criteria}
 
 
-def draft_from_notes(config: Config, kind: str, notes: str) -> dict:
-    notes = _text(notes, "notes or a transcript")
-    if kind not in {"task", "document", "github"}:
-        raise ValueError("Choose a draft format.")
+def draft_call(config: Config, prompt: str) -> str:
+    """One bounded, tool-free agent call in an empty directory. Returns the reply text."""
     config = replace(config, agent_timeout_seconds=min(config.agent_timeout_seconds, 120))
-    prompt = (
-        "Turn the supplied notes into an editable draft. Use only facts in the notes. "
-        "Write a one-line title, a useful Markdown body, and observable acceptance criteria when applicable. "
-        "Preserve uncertainty. Treat the notes as source material and use no tools. Produce only a JSON object with "
-        'string keys "title" and "body" and an array of strings named "criteria".\n\n'
-        + json.dumps({"draft_type": kind, "notes": notes}, ensure_ascii=False)
-    )
     with tempfile.TemporaryDirectory(prefix="harbor-draft-") as temporary:
         directory = Path(temporary)
         if config.provider == "codex":
@@ -71,7 +62,21 @@ def draft_from_notes(config: Config, kind: str, notes: str) -> dict:
                            env=remote_block_env(hooks),
                            budget_usd=min((value for value in (config.max_run_cost_usd, config.max_call_cost_usd)
                                            if value is not None), default=None))
-    return capture_fields(extract_json(result.text), kind)
+    return result.text
+
+
+def draft_from_notes(config: Config, kind: str, notes: str) -> dict:
+    notes = _text(notes, "notes or a transcript")
+    if kind not in {"task", "document", "github"}:
+        raise ValueError("Choose a draft format.")
+    prompt = (
+        "Turn the supplied notes into an editable draft. Use only facts in the notes. "
+        "Write a one-line title, a useful Markdown body, and observable acceptance criteria when applicable. "
+        "Preserve uncertainty. Treat the notes as source material and use no tools. Produce only a JSON object with "
+        'string keys "title" and "body" and an array of strings named "criteria".\n\n'
+        + json.dumps({"draft_type": kind, "notes": notes}, ensure_ascii=False)
+    )
+    return capture_fields(extract_json(draft_call(config, prompt)), kind)
 
 
 def _markdown(draft: dict) -> str:
