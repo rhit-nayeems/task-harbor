@@ -5,6 +5,7 @@ import json
 import sys
 import tempfile
 from dataclasses import asdict
+from datetime import datetime, timezone
 from pathlib import Path
 
 from .backlog import backlog_lock, dependency_errors, parse_backlog, render_backlog, write_template
@@ -15,7 +16,7 @@ from .models import BacklogTask, ManagerState, TaskStatus
 from .offline import read_config
 from .preflight import project_recipe, suggestions
 from .reporting import review_summary, run_report, write_html
-from .state import atomic_write_json, atomic_write_text, save_state
+from .state import append_event, atomic_write_json, atomic_write_text, save_state
 from .verification import run_checks
 
 
@@ -247,6 +248,10 @@ def demo(output: Path | None = None) -> int:
     state = ManagerState("demo-001", str(repo), branch, str(repo), "main", base,
                          tasks={task.task_id: task}, stop_reason="Scripted demo finished; human review pending.")
     save_state(run_dir / "state.json", state)
+    now = datetime.now(timezone.utc).isoformat()
+    for seq, kind in enumerate(("RUN_STARTED", "TASK_COMPLETE"), 1):
+        append_event(run_dir / "events.jsonl", {"seq": seq, "time": now, "kind": kind,
+                                                **({"task_id": task.task_id} if kind == "TASK_COMPLETE" else {})})
     cfg.save(repo / ".manager/config.json")
     report = run_report(run_dir)
     write_html(report, repo / "review.html")

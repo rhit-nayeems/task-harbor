@@ -14,6 +14,7 @@ from .roadmap_intake import (HUMAN_ONLY, NEEDS_DETAIL, READY, assess_task, build
 from .state import load_state
 
 CHIPS = {READY: "Ready", NEEDS_DETAIL: "Needs detail", HUMAN_ONLY: "Human-only"}
+FITS = {"first": "delegate first", "good": "good fit", "close": "review closely"}
 
 
 def started_tasks(runs: Path) -> set[str]:
@@ -70,7 +71,9 @@ def _report(name, tickets, existing, extra, orphans, counts):
         queued = roadmap_match(sources, ticket)
         readiness = info["readiness"]
         chip = f"Queued {queued.task_id}" if queued else CHIPS[readiness["status"]]
-        print(f"  {chip:<14} {readiness['size']}  {ticket.title}  ({ticket.section or 'top'}, line {ticket.line})")
+        print(f"  {chip:<14} {readiness['size']}  {readiness['kind']:<12} {ticket.title}  ({ticket.section or 'top'}, line {ticket.line})")
+        if not queued and readiness["status"] == READY:
+            print(f"  {'':<14}    {FITS[readiness['fit']]}")
         if not queued and readiness["question"] and readiness["status"] != READY:
             print(f"  {'':<14}    -> {readiness['question']}")
         if info["possible_duplicate"]:
@@ -152,7 +155,7 @@ def lint_command(repo: Path, args) -> int:
     counts = {status: sum(result.status == status for _, result in results) for status in CHIPS}
     print(", ".join(f"{counts[status]} {CHIPS[status].lower()}" for status in CHIPS))
     for task, result in results:
-        print(f"  {CHIPS[result.status]:<13} {result.size}  {task.task_id}  {task.title}")
+        print(f"  {CHIPS[result.status]:<13} {result.size}  {result.kind:<12} {FITS[result.fit]:<15} {task.task_id}  {task.title}")
         if result.question:
             print(f"  {'':<13}    -> {result.question}")
     return 1 if args.strict and counts[READY] != len(results) else 0

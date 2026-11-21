@@ -10,6 +10,7 @@ from .handoff import hand_back, switch_agent, take_over
 from .models import TaskStatus
 from .orchestrator import Orchestrator
 from .preflight import baseline, suggestions
+from .evidence import evidence_drift
 from .reporting import load_feedback, run_report, task_evidence, write_html, review_text
 from .revisions import prepare_revision
 from .state import atomic_write_json, load_state
@@ -102,6 +103,9 @@ def run_operator_command(args, repo, cfg):
                 raise ValueError("This review needs the current completed checkpoint and its evidence. Refresh the ticket.")
             if not math.isfinite(args.minutes) or args.minutes < 0:
                 raise ValueError("Review minutes must be finite and nonnegative")
+            if args.outcome == "accepted" and (drift := evidence_drift(repo, task, manager.state.integration_branch, cfg)):
+                raise ValueError("The verified evidence is stale, so it cannot be accepted: " + " ".join(drift)
+                                 + " Request changes, or hand the edits back to Harbor for verification.")
             supervision = getattr(args, "supervision_minutes", None)
             repair = getattr(args, "repair_minutes", None)
             if any(value is not None and (not math.isfinite(value) or value < 0) for value in (supervision, repair)):

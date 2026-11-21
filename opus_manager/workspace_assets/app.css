@@ -270,3 +270,6 @@ dialog footer { border-top: 1px solid var(--border); justify-content: flex-end; 
 .review-flags { margin: 6px 0 0; padding-left: 18px; color: var(--warn); }
 .review-flags li { margin: 3px 0; overflow-wrap: anywhere; }
 .ledger { margin: -8px 15px 12px; }
+.waiting-age { margin-left: auto; color: var(--warn); font-size: 10px; }
+.chip-fit-first { color: var(--accent); border-style: dashed; }
+.chip-fit-close { color: var(--warn); border-style: dashed; }

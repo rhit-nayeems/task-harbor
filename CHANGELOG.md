@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Mark evidence stale when the task branch or worktree changes after verification, or the integration branch loses the verified merge. Stale changes cannot be accepted from the workspace or the CLI.
+- Show how long each completed change has waited for review, oldest first, in the workspace queue and `task-harbor ledger`.
+- Label roadmap and backlog tickets by type and delegation fit, and mark docs, CI, dependency, test, and small bug work as good first delegations.
 - Open review-ready tickets in the workspace with an evidence summary: checks passed, criteria with evidence, files changed, and a list of what needs attention. Show flagged and larger files first in the diff.
 - Pause new work while `review_queue_limit` completed changes (default 3) await human review. The workspace queue shows how many are waiting.
 - Add `task-harbor ledger`: human minutes, agent calls, and reported cost per accepted change across all runs, counting attempts that were not accepted.

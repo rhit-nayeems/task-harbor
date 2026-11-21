@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import statistics
+from datetime import datetime, timezone
 from pathlib import Path
 
 from .reporting import load_feedback
@@ -32,18 +33,35 @@ def _runs(runs: Path):
         yield path.parent, state, usage.get("calls", []), load_feedback(path.parent)
 
 
+def _completion_times(run_dir: Path) -> dict[str, str]:
+    """Latest TASK_COMPLETE time per task, from the run's event log."""
+    times = {}
+    events = run_dir / "events.jsonl"
+    if not events.is_file():
+        return times
+    for line in events.read_text(encoding="utf-8").splitlines():
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue  # A running manager can be mid-append.
+        if event.get("kind") == "TASK_COMPLETE" and event.get("task_id"):
+            times[event["task_id"]] = event.get("time", "")
+    return times
+
+
 def ticket_ledger(runs: Path, current=None) -> dict[str, dict]:
     """One row per task ID. ``current`` replaces a run's saved state with an in-memory one."""
     rows: dict[str, dict] = {}
     for run_dir, state, calls, feedback in _runs(runs):
         if current is not None and state.run_id == current.run_id:
             state = current
+        completed_at = _completion_times(run_dir)
         for task in state.tasks.values():
             row = rows.setdefault(task.task_id, {
                 "task": task.task_id, "title": task.title, "runs": 0, "agent_calls": 0, "reported_cost_usd": 0.0,
                 "calls_without_cost": 0, "human_minutes": 0.0, "minutes_incomplete": False, "reviews": 0,
                 "outcome": None, "outcome_time": "", "status": None, "checkpoint": None, "awaiting_review": False,
-                "last_run": None,
+                "last_run": None, "completed_at": None,
             })
             row["runs"] += 1
             task_calls = [c for c in calls if c.get("task") == task.task_id]
@@ -65,6 +83,7 @@ def ticket_ledger(runs: Path, current=None) -> dict[str, dict]:
                 row["last_run"], row["status"], row["checkpoint"] = state.run_id, task.status.value, task.checkpoint_commit
                 reviewed = any(f.get("checkpoint") == task.checkpoint_commit for f in reviews)
                 row["awaiting_review"] = bool(task.status.value == "COMPLETE" and task.checkpoint_commit and not reviewed)
+                row["completed_at"] = completed_at.get(task.task_id)
     return rows
 
 
@@ -88,6 +107,9 @@ def summary(rows: dict[str, dict]) -> dict:
         "accepted": count,
         "outcomes": {outcome: sum(row["outcome"] == outcome for row in rows.values()) for outcome in OUTCOMES},
         "awaiting_review": sorted(row["task"] for row in rows.values() if row["awaiting_review"]),
+        # Oldest first: a change that waits for review is the cost this tool exists to cut.
+        "waiting_since": dict(sorted(((row["task"], row["completed_at"]) for row in rows.values()
+                                      if row["awaiting_review"] and row["completed_at"]), key=lambda item: item[1])),
         "attempted": len(attempted),
         # Totals include attempts that were never accepted, then divide by accepted changes.
         "human_minutes_per_accepted_change": total_minutes / count if count else None,
@@ -98,6 +120,14 @@ def summary(rows: dict[str, dict]) -> dict:
         "cost_unknown": unknown_cost,
         "total_human_minutes": total_minutes, "total_agent_calls": total_calls, "total_reported_cost_usd": total_cost,
     }
+
+
+def _age(now, since: str) -> str:
+    try:
+        hours = (now - datetime.fromisoformat(since)).total_seconds() / 3600
+    except (TypeError, ValueError):
+        return "for an unknown time"
+    return f"{hours:.0f} h" if hours < 48 else f"{hours / 24:.0f} days"
 
 
 def _number(value, unit=""):
@@ -122,6 +152,9 @@ def ledger_command(repo: Path, args) -> int:
                                else _number(cost) if cost is None else f"${cost:.2f}"))
     if result["awaiting_review"]:
         print("Awaiting review: " + ", ".join(result["awaiting_review"]))
+        now = datetime.now(timezone.utc)
+        for task, since in result["waiting_since"].items():
+            print(f"  {task} waiting {_age(now, since)}")
     for row in sorted(rows.values(), key=lambda item: item["task"]):
         print(f"  {row['task']:<12} {(row['outcome'] or row['status'] or '').lower():<14} "
               f"{row['agent_calls']:>3} calls  {row['human_minutes']:>6.1f} min  {row['title']}")

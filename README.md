@@ -146,7 +146,10 @@ changes on `manager/integration/RUN_ID` before merging into your own branch.
 In the workspace, a ticket ready for review opens with a summary: how many checks
 passed, how many acceptance criteria have evidence, how many files changed, and a
 list of anything that needs your attention, such as missing evidence, flagged
-files, or recorded risks. The diff lists flagged and larger files first.
+files, or recorded risks. The diff lists flagged and larger files first. Evidence
+is pinned to the verified checkpoint: if the task branch or worktree changes
+afterwards, the change is marked stale and cannot be accepted until Harbor
+verifies it again. The queue shows how long each change has waited for review.
 
 Unreviewed changes are the bottleneck, so Harbor stops starting new tasks while
 `review_queue_limit` completed changes (default 3) wait for your decision. Record
@@ -272,6 +275,11 @@ checks that make no model calls:
 - **Ready:** fits one pull request, has testable acceptance criteria, and needs no outside setup.
 - **Needs detail:** shows the one question to answer first, such as "How will we know it's done?"
 - **Human-only:** mentions credentials, approvals, production data, or similar work an agent cannot finish.
+
+Each candidate also gets a type (docs, CI, dependencies, tests, bug, performance,
+or feature). Ready docs, CI, dependency, test, and small bug tickets are marked
+**Delegate first**: agent pull requests for that work are merged most often.
+Large or performance tickets are marked **Review closely**.
 
 Possible duplicates of existing tickets start unselected, with a link to the
 match. Tickets imported from the same file whose items have since been removed

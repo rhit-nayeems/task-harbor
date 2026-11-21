@@ -74,9 +74,16 @@ function renderQueue() {
     const items = matches.filter((item) => item.category === key);
     if (!items.length) return "";
     return `<section><h2 class="group-label">${name} <span class="muted">· ${items.length}</span></h2><div class="ticket-list">${items.map((item) =>
-      `<button type="button" class="ticket-row" data-ticket="${escape(item.id)}" aria-current="${selected === item.id}"><span class="row-meta"><span class="dot ${key}"></span>${escape(ticketReference(item))}</span><span class="row-title">${escape(item.title)}</span></button>`
+      `<button type="button" class="ticket-row" data-ticket="${escape(item.id)}" aria-current="${selected === item.id}"><span class="row-meta"><span class="dot ${key}"></span>${escape(ticketReference(item))}${key === "review" && waitingFor(item.id) ? `<span class="waiting-age">${escape(waitingFor(item.id))}</span>` : ""}</span><span class="row-title">${escape(item.title)}</span></button>`
     ).join("")}</div></section>`;
   }).join("") || '<p class="empty">No matching tickets.</p>');
+}
+
+function waitingFor(id) {
+  const since = state?.ledger?.waiting_since?.[id];
+  const hours = since ? (Date.now() - new Date(since).valueOf()) / 3_600_000 : NaN;
+  if (!Number.isFinite(hours)) return "";
+  return hours < 1 ? "waiting <1 h" : hours < 48 ? `waiting ${Math.round(hours)} h` : `waiting ${Math.round(hours / 24)} days`;
 }
 
 function setHTML(id, html) {
@@ -165,7 +172,7 @@ function prerequisiteCard(item) {
 }
 
 function reviewFlags(item, matches) {
-  const flags = [];
+  const flags = [...(item.evidence_drift ?? []).map((reason) => `Stale evidence: ${reason}`)];
   if (!matches) flags.push("Evidence does not match the current checkpoint. Do not accept until it is re-verified.");
   if (!(item.checks ?? []).length) flags.push("No executed checks were recorded.");
   (item.acceptance_criteria ?? []).forEach((criterion, i) => {
@@ -887,8 +894,10 @@ const readinessLabels = {ready: "Ready", needs_detail: "Needs detail", human_onl
 
 function readinessChips(readiness) {
   if (!readiness) return "";
+  const fit = {first: "Delegate first", close: "Review closely"}[readiness.fit];
   return `<span class="chips"><span class="chip chip-${escape(readiness.status)}">${readinessLabels[readiness.status] ?? ""}</span>
-    <span class="chip" title="Estimated size">${escape(readiness.size)}</span></span>`;
+    <span class="chip" title="Estimated size">${escape(readiness.size)}</span><span class="chip" title="Ticket type">${escape(readiness.kind)}</span>
+    ${readiness.status === "ready" && fit ? `<span class="chip chip-fit-${escape(readiness.fit)}" title="Agent pull requests for docs, CI, dependency, and test work merge most often">${fit}</span>` : ""}</span>`;
 }
 
 function roadmapExtras(project, filename, {orphans = [], write_ids: writeIds}) {

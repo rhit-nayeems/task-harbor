@@ -100,3 +100,57 @@ def test_implementer_asks_one_question_with_suggested_answers(tmp_path, capsys):
                     {"questions": {"Q-1": "Which?"}, "options": {"Q-1": ["A", "B", "C", "D"]}}):
         with pytest.raises(ValueError, match="options"):
             validate_contract(invalid)
+
+
+def test_edits_after_verification_make_evidence_stale(tmp_path, capsys):
+    from opus_manager.gitops import git
+    repo = tmp_path / "repo"
+    init_repo(repo)
+    manager = Orchestrator.start(repo, Config())
+    manager.agent = FakeClaude()
+    manager.run()
+    task = manager.state.tasks["TASK-001"]
+    worktree = Path(task.worktree_path)
+    assert Workspace(repo).snapshot("TASK-001")["detail"]["evidence_drift"] == []
+
+    (worktree / "TASK-001.txt").write_text("edited after QA\n", encoding="utf-8")
+    detail = Workspace(repo).snapshot("TASK-001")["detail"]
+    assert detail["evidence_drift"] == ["The task worktree has uncommitted edits made after verification."]
+    assert not detail["can_review"]
+    capsys.readouterr()
+    assert feedback(repo, manager.state.run_id, "TASK-001", "accepted", 2) == 2
+    assert "evidence is stale" in capsys.readouterr().err
+    assert feedback(repo, manager.state.run_id, "TASK-001", "needs_changes", 2) == 0  # Requesting changes stays allowed.
+
+    git(worktree, "commit", "-am", "manual edit")
+    detail = Workspace(repo).snapshot("TASK-001")["detail"]
+    assert detail["evidence_drift"][0].startswith("The task branch moved to")
+
+
+def test_ledger_lists_oldest_waiting_change_first(tmp_path, capsys):
+    repo = tmp_path / "repo"
+    init_repo(repo)
+    manager = Orchestrator.start(repo, Config())
+    manager.agent = FakeClaude()
+    manager.run()
+    waiting = summary(ticket_ledger(manager.paths.manager_root / "runs"))["waiting_since"]
+    assert list(waiting) == ["TASK-001", "TASK-002", "TASK-003"]
+    assert all(waiting.values())
+    capsys.readouterr()
+    assert main(["--repo", str(repo), "ledger"]) == 0
+    assert "TASK-001 waiting 0 h" in capsys.readouterr().out
+    assert Workspace(repo).snapshot(None)["ledger"]["waiting_since"] == waiting
+
+
+@pytest.mark.parametrize("title,criteria,kind,fit", [
+    ("Fix typo in README", ["README says install with pip"], "docs", "first"),
+    ("Bump requests to 2.32", ["Tests pass with requests 2.32 pinned"], "dependencies", "first"),
+    ("Fix crash in opus_manager/backlog.py", ["An empty backlog shows a message instead of crashing"], "bug", "first"),
+    ("Add CSV export to billing/export.py", ["Download returns a CSV with a header row"], "feature", "good"),
+    ("Speed up search in search.py", ["Search over 10k rows returns within 200 ms"], "performance", "close"),
+    ("Improve search", [], "feature", "close"),
+])
+def test_tickets_are_labeled_by_kind_and_delegation_fit(title, criteria, kind, fit):
+    from opus_manager.roadmap_intake import assess
+    result = assess(title, criteria, [])
+    assert (result.kind, result.fit) == (kind, fit)

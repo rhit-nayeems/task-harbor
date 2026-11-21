@@ -23,6 +23,7 @@ from .capture import (draft_from_notes, github_issue_preview, open_capture, publ
                       save_draft, saved_captures)
 from .contracts import load_contracts, unanswered
 from .delegation import delegation_brief
+from .evidence import evidence_drift
 from .desktop_actions import cli_command, launch_run
 from .gitops import ensure_repo, git
 from .github_issues import read_project_issues
@@ -275,8 +276,10 @@ class Workspace:
                 reviews = [review for review in report["feedback"] if review.get("task") == row["id"]]
                 current_review = next((review for review in reversed(reviews)
                                        if review.get("checkpoint") == row["checkpoint"]), {})
+                drift = (evidence_drift(repo, task, state.integration_branch, cfg)
+                         if row["status"] == "COMPLETE" and not row["active"] else [])
                 can_review = bool(not row["active"] and row["status"] == "COMPLETE" and row["checkpoint"]
-                                  and evidence.get("checkpoint_commit") == row["checkpoint"])
+                                  and evidence.get("checkpoint_commit") == row["checkpoint"] and not drift)
                 plan = Path(task.plan_path) if task.plan_path else None
                 if plan:
                     plan = (repo / plan).resolve()
@@ -306,6 +309,7 @@ class Workspace:
                     "contract": item["contract"],
                     "questions": unanswered(item["contract"]),
                     "question_options": item["contract"].get("options", {}),
+                    "evidence_drift": drift,
                     "project_memory": state.project_memory,
                     "recalled_lessons": task.recalled_lessons,
                     "reviews": reviews[-12:], "current_review": current_review, "can_review": can_review,
@@ -324,7 +328,8 @@ class Workspace:
                               "message": log.read_text(encoding="utf-8", errors="replace")[-1500:]}
         ledger = ledger_summary(ticket_ledger(runs))
         return {"project": repo.name, "branch": branch, "path": str(repo), "rows": rows, "detail": detail,
-                "ledger": {key: ledger[key] for key in ("accepted", "awaiting_review", "human_minutes_per_accepted_change")},
+                "ledger": {key: ledger[key] for key in ("accepted", "awaiting_review", "waiting_since",
+                                                         "human_minutes_per_accepted_change")},
                 "review_queue_limit": cfg.review_queue_limit, "demo": False, "recent_job": recent_job, "native": self.pick_folder is not None,
                 "setup_required": not (repo / ".manager/config.json").is_file() or not cfg.verification_commands}
 

@@ -54,6 +54,17 @@ QUESTIONS = {
     "direction": "What approach should the agent take?",
 }
 DUPLICATE_THRESHOLD = 0.72
+# Ticket kinds in precedence order. Agent pull requests for docs, CI, build, and dependency
+# work merge most often; bug fixes less, and performance work least (arXiv 2601.15195).
+KINDS = (
+    ("docs", re.compile(r"\b(?:readme|docs?|documentation|typo|docstrings?|changelog|guide|comments?)\b", re.I)),
+    ("ci", re.compile(r"\b(?:ci|workflows?|github actions|pipelines?|pre-commit|build|lint(?:er|ing)? config)\b", re.I)),
+    ("dependencies", re.compile(r"\b(?:bump|upgrade|dependenc(?:y|ies)|pin|requirements|lockfile|deprecat\w*)\b", re.I)),
+    ("tests", re.compile(r"\b(?:tests?|coverage|flaky|fixtures?)\b", re.I)),
+    ("performance", re.compile(r"\b(?:slow|performance|latency|speed up|faster|optimi[sz]\w*|memory usage)\b", re.I)),
+    ("bug", re.compile(r"\b(?:fix(?:es|ed)?|bugs?|crash\w*|errors?|exceptions?|regressions?|broken|fails?|failing)\b", re.I)),
+)
+FIT_FIRST, FIT_GOOD, FIT_CLOSE = "first", "good", "close"
 
 
 @dataclass
@@ -63,6 +74,8 @@ class Readiness:
     checks: list[dict] = field(default_factory=list)
     question: str | None = None
     reason: str | None = None
+    kind: str = "feature"
+    fit: str = FIT_GOOD
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -122,7 +135,15 @@ def assess(title: str, criteria: list[str], details: list[str] | str | None = No
         # Location and approach are strong predictors but not blockers; ask about the first one missing.
         status, reason = READY, None
         question = QUESTIONS["location"] if not located else QUESTIONS["direction"] if not directed else None
-    return Readiness(status, size, checks, question, reason)
+    kind = next((name for name, pattern in KINDS if pattern.search(title)), None) \
+        or next((name for name, pattern in KINDS if pattern.search(body)), "feature")
+    if status != READY or size == "L" or kind == "performance":
+        fit = FIT_CLOSE
+    elif kind in {"docs", "ci", "dependencies", "tests"} or (kind == "bug" and size == "S"):
+        fit = FIT_FIRST
+    else:
+        fit = FIT_GOOD
+    return Readiness(status, size, checks, question, reason, kind, fit)
 
 
 def assess_task(task: BacklogTask, terms: set[str] | None = None) -> Readiness:

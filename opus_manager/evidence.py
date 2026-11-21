@@ -6,7 +6,7 @@ import hashlib
 import json
 from pathlib import Path
 
-from .gitops import git
+from .gitops import git, meaningful_dirty
 
 
 def change_evidence(repo: Path, base: str, tip: str, cfg, contract=None) -> dict:
@@ -48,3 +48,24 @@ def failure_signature(result: dict) -> str:
                "checks": [(c.get("command"), c.get("exit_code"), c.get("timed_out")) for c in result.get("harness_checks", [])],
                "acceptance": [(c.get("criterion_id"), c.get("status")) for c in result.get("acceptance", [])]}
     return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
+
+
+def evidence_drift(repo: Path, task, integration_branch: str, cfg) -> list[str]:
+    """Reasons recorded verification no longer describes the code a reviewer would accept.
+
+    Evidence is pinned to a checkpoint. Edits to the task branch or worktree after that,
+    or an integration branch rewritten without the verified merge, make it stale.
+    """
+    reasons = []
+    checkpoint = task.checkpoint_commit
+    if task.branch_name and checkpoint:
+        tip = git(repo, "rev-parse", "--verify", "--quiet", f"refs/heads/{task.branch_name}^{{commit}}", check=False).stdout
+        if tip and tip != checkpoint:
+            reasons.append(f"The task branch moved to {tip[:12]} after {checkpoint[:12]} was verified.")
+    worktree = Path(task.worktree_path) if task.worktree_path else None
+    if worktree and worktree.is_dir() and meaningful_dirty(worktree, cfg.manager_dir, cfg.backlog_file):
+        reasons.append("The task worktree has uncommitted edits made after verification.")
+    if task.completed_commit and git(repo, "merge-base", "--is-ancestor", task.completed_commit,
+                                     f"refs/heads/{integration_branch}", check=False).code != 0:
+        reasons.append("The integration branch no longer contains the verified merge.")
+    return reasons
