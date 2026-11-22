@@ -310,3 +310,4 @@ dialog footer { border-top: 1px solid var(--border); justify-content: flex-end; 
 .plan-preview { max-height: 280px; overflow: auto; white-space: pre-wrap; font-size: 12px; }
 .notify-toggle { margin-left: auto; min-height: 26px; padding: 3px 8px; font-size: 11px; }
 .notify-toggle[aria-pressed="true"] { color: var(--accent); }
+.decision-list { margin: 0; padding: 10px 14px 10px 30px; display: grid; gap: 6px; font-size: 13px; }

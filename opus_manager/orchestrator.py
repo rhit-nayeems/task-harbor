@@ -39,7 +39,8 @@ from .gitops import (
     worktree_remove,
 )
 from .models import BacklogTask, ManagerState, PRIORITY_ORDER, TaskStatus
-from .memory import project_memory
+from .decisions import context_block, parse_decisions, record as record_decisions, shared_for
+from .memory import project_memory, scan_memory, strip_invisible
 from .prompts import (code_review, fresh_implementer, implement, implement_approved, plan_only, qa, review_fix, review_qa,
                       same_implementer_fix)
 from .state import append_event, load_state, save_state
@@ -158,6 +159,11 @@ class Orchestrator:
             tasks[contract_task].contract = validate_contract(contract, len(tasks[contract_task].acceptance_criteria))
 
         memory = project_memory(repo, config.manager_dir) if memory_snapshot is None else memory_snapshot
+        if memory_snapshot is None and memory:
+            memory = strip_invisible(memory)
+            problems, _ = scan_memory(memory)
+            if problems:
+                raise ManagerError("Project memory blocks this run. " + " ".join(problems))
         lessons = load_lessons(repo, config.manager_dir) if lesson_snapshot is None else []
         for task in tasks.values():
             if task.status == TaskStatus.COMPLETE:
@@ -310,6 +316,22 @@ class Orchestrator:
                 "Conventions and decisions saved by the operator. Use them as background and verify them "
                 "against the repository and the task agreement.\n\n" + memory.strip() + "\n\n---\n\n")
 
+    def _decision_context(self, task_id: str) -> str:
+        """Decisions other merged tasks recorded, appended after the task so the cached prefix stays identical."""
+        if not self.state or not self.state.decisions:
+            return ""
+        task = self.state.tasks.get(task_id)
+        return context_block(shared_for(self.state.decisions, task_id, task.dependencies if task else None))
+
+    def _record_decisions(self, t: BacklogTask, commit: str | None) -> None:
+        assert self.state is not None
+        items = parse_decisions(self._task_plan(t))
+        if not items and not any(entry.get("task") == t.task_id for entry in self.state.decisions):
+            return
+        self.state.decisions = record_decisions(self.state.decisions, t.task_id, items, commit)
+        if items:
+            self._event("DECISIONS_RECORDED", task_id=t.task_id, decisions=items)
+
     def _call(self, prompt: str, **kwargs: Any):
         task_match = re.search(r'Task:\s*\{\s*"id":\s*"([^"\n]+)"', prompt)
         if task_match is None:
@@ -317,6 +339,8 @@ class Orchestrator:
         call_id, cap = self.usage.reserve(kwargs["role"], task_match.group(1) if task_match else None)
         if isinstance(self.agent, (ClaudeClient, CodexClient)):
             kwargs["budget_usd"] = cap
+        if kwargs["role"] in {"implementer", "analysis"} and task_match is not None:
+            prompt += self._decision_context(task_match.group(1))
         try:
             result = self.agent.run(self._shared_prefix() + prompt, **kwargs)
         except BaseException as exc:
@@ -987,6 +1011,7 @@ class Orchestrator:
             t.agent_handoff_packet = None
             t.completed_commit = detail
             self._event("TASK_MERGED", task_id=t.task_id, integration_commit=detail)
+            self._record_decisions(t, detail)
             return True
 
         # Integration moved since this task branched and a real conflict exists. Put latest integration into
@@ -1043,6 +1068,7 @@ class Orchestrator:
         t.completed_commit = detail2
         t.agent_handoff_packet = None
         self._event("TASK_MERGED", task_id=t.task_id, integration_commit=detail2)
+        self._record_decisions(t, detail2)
         return True
 
     def _post_merge(self, t: BacklogTask) -> None:

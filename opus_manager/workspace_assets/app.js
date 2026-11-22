@@ -280,6 +280,8 @@ function context(item) {
     ${card("Implementer's plan", item.plan ? `<pre>${escape(item.plan)}</pre>` : '<p class="empty">The implementer\'s plan and acceptance mapping appear here after its first attempt.</p>')}
     ${clarifications ? card("Clarifications", `<div class="card-body">${clarifications}</div>`) : ""}
     ${Object.keys(contract).length ? card("Task agreement", `<pre>${escape(JSON.stringify(contract, null, 2))}</pre>`) : ""}
+    ${item.decisions?.length ? card("Decisions this task shared", decisionList(item.decisions, false)) : ""}
+    ${item.shared_decisions?.length ? card("Decisions from earlier tasks", decisionList(item.shared_decisions, true)) : ""}
     ${item.project_memory ? card("Project memory for this run", `<pre>${escape(item.project_memory)}</pre>`) : ""}
     ${item.recalled_lessons?.length ? card("Recalled lessons for this run", `<div class="card-body">${item.recalled_lessons.map((lesson) =>
       `<div class="review-entry"><strong>${escape(lesson.title)}</strong><p class="review-note">${escape(lesson.text)}</p>
@@ -287,6 +289,11 @@ function context(item) {
     ).join("")}</div>`) : ""}
     ${item.claim?.task === item.id ? card("Human handoff packet", `<div class="card-body"><code>${escape(item.claim.packet)}</code></div>`) : ""}
   </div>`;
+}
+
+function decisionList(entries, withTask) {
+  return `<ul class="decision-list">${entries.map((entry) => `<li>${escape(entry.text)}${withTask
+    ? ` <span class="micro muted">${escape(entry.task)}</span>` : ""}</li>`).join("")}</ul>`;
 }
 
 function actionButton(action, name, primary = false) {
@@ -1432,9 +1439,20 @@ async function editMemory() {
   const project = state.path;
   try {
     const memory = await api("/api/action", {action: "project-memory", project});
-    showDialog("Project memory", '<p class="message">Save repository conventions, decisions, and lessons for future agents. Harbor includes the saved text in the delegation brief.</p><label>Shared project notes<textarea name="text" maxlength="8000" rows="8"></textarea></label>', "Save memory",
+    const limit = memory.limit ?? 8000;
+    showDialog("Project memory", `<p class="message">Save repository conventions, decisions, and lessons for future agents. Every agent in a run reads this first. Harbor refuses text that looks like a secret.</p>
+      <label>Shared project notes<textarea name="text" maxlength="${limit}" rows="8"></textarea></label>
+      <p class="micro muted" id="memory-usage"></p>`, "Save memory",
       (form) => perform({action: "save-memory", project, text: form.get("text"), revision: memory.revision}));
-    $("form").elements.text.value = memory.text;
+    const field = $("form").elements.text;
+    const usage = () => {
+      const share = Math.round(100 * field.value.length / limit);
+      $("memory-usage").textContent = `${field.value.length.toLocaleString()} of ${limit.toLocaleString()} characters (${share}%)`
+        + (share >= 75 ? ". Shorter memory keeps agents focused." : "");
+    };
+    field.value = memory.text;
+    field.addEventListener("input", usage);
+    usage();
   } catch (error) { notice(error.message, true); }
 }
 

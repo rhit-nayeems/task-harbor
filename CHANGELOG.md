@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Share decisions across tasks: implementers list cross-cutting choices under **Decisions**, and when a task merges, later implementers in the run receive them (dependencies first, at most 12). They appear in the ticket's Context view and the handoff packet.
+- Scan project memory before it reaches agents: refuse private keys, tokens, API keys and hidden or text-direction characters, warn about rule-override phrasing, and show a character usage line while editing.
 - Add plan approval for high-risk tasks: the implementer writes a plan without editing, the run waits, and after **Approve plan** (or `task-harbor approve-plan`) the same session implements it. **Request changes** sends a note for a new plan. `plan_approval` can be `never`, `high_risk` (default), or `always`.
 - Show how many tickets need you in the workspace title, and add an opt-in **Notify me** toggle that notifies only when a ticket newly needs a decision, is ready for review, or is blocked.
 - Add **Insights** to the workspace. **Usage** shows accepted changes, minutes per accepted change, agent calls, reported cost, prompt-cache reuse, and changes awaiting review, with a chart of calls per day and tables by role and model. **Connections** shows whether Claude Code, Codex, and GitHub are installed and signed in, which trackers are configured, and how to fix what is missing. No model calls; tokens are never displayed.

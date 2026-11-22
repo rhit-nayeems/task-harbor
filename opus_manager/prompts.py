@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 
+from .decisions import DECISIONS_SECTION
 from .models import BacklogTask
 
 
@@ -57,6 +58,7 @@ How each acceptance ID (AC-1, AC-2, ...) is met and how you validated it.
 ## Validation
 Commands you ran and their results.
 ## Remaining uncertainty
+{DECISIONS_SECTION}
 """
 
 
@@ -100,6 +102,7 @@ How each acceptance ID (AC-1, AC-2, ...) is met and how you validated it.
 ## Validation
 Commands you ran and their results.
 ## Remaining uncertainty
+{DECISIONS_SECTION}
 """
 
 
@@ -171,7 +174,7 @@ Clean restart packet:
 
 Independently diagnose the failure and implement the best solution in this isolated worktree. The code already in the worktree and the QA evidence are facts to examine, not an approach to preserve. You may choose a different strategy.
 
-Do not edit BACKLOG.md/.manager, push, create PRs, publish, deploy, or commit. Finish with the same sections as a first implementation: Plan, Acceptance mapping, Validation, and Remaining uncertainty.
+Do not edit BACKLOG.md/.manager, push, create PRs, publish, deploy, or commit. Finish with the same sections as a first implementation: Plan, Acceptance mapping, Validation, Remaining uncertainty, and Decisions.
 """
 
 

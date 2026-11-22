@@ -399,7 +399,17 @@ issue using the signed-in GitHub CLI.
 Use **Project settings → Project memory** to save conventions and decisions for
 future runs. Delegation shows the exact text that agents will receive. Each run
 keeps that version of the memory through resume and agent handoff, and every
-agent call in the run starts with it so providers can cache it.
+agent call in the run starts with it so providers can cache it. Harbor refuses
+to save memory that looks like a secret (private keys, tokens, API keys) or
+that contains invisible or text-direction characters. It warns about lines that
+read like instructions to override the agent's rules. A run started with a
+hand-edited memory file that contains a secret stops before any agent call.
+
+Implementers finish with a **Decisions** section that lists cross-cutting
+choices, such as an interface, a data format, or a name. When a task merges,
+Harbor keeps those lines in the run and adds them to every later implementer's
+prompt, listing the task's own dependencies first. They appear in the ticket's
+**Context** view and in the agent handoff packet.
 Use **Recall** to search saved run evidence and project lessons. After accepting
 a checkpoint, use **Save lesson** to capture a decision or technique with its
 source. Relevant lessons appear in future delegation briefs. Archiving a

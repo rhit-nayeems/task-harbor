@@ -45,6 +45,7 @@ def _packet_context(manager: Orchestrator, task: BacklogTask, path: Path) -> dic
         "acceptance_criteria": task.acceptance_criteria, "plan": manager._task_plan(task),
         "contract": task.contract,
         "project_memory": manager.state.project_memory,
+        "decisions": manager.state.decisions,
         "recalled_lessons": task.recalled_lessons,
         "status": task.status.value, "previous_owner": task.owner,
         "previous_checkpoint": task.checkpoint_commit, "qa_evidence": task.last_qa_path,

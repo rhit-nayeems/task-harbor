@@ -154,6 +154,8 @@ class ManagerState:
     agent_override: dict[str, Any] | None = None
     # Snapshot of the operator's project memory for this run, shared by every agent call.
     project_memory: str | None = None
+    # Cross-cutting decisions merged tasks recorded for later tasks: [{"task", "text", "commit"}].
+    decisions: list[dict[str, Any]] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         d = asdict(self)

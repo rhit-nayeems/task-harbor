@@ -30,7 +30,7 @@ from .github_issues import read_project_issues
 from .issue_content import issue_draft
 from .insights import connections, usage_stats
 from .ledger import summary as ledger_summary, ticket_ledger
-from .memory import memory_revision, project_memory, save_memory
+from .memory import MAX_MEMORY, memory_revision, project_memory, save_memory
 from .models import TaskStatus
 from .offline import read_config, readiness
 from .onboarding import append_task, append_tasks, existing_tasks, new_task, next_task_id, setup
@@ -314,6 +314,8 @@ class Workspace:
                     "question_options": item["contract"].get("options", {}),
                     "evidence_drift": drift,
                     "project_memory": state.project_memory,
+                    "decisions": [entry for entry in state.decisions if entry.get("task") == task.task_id],
+                    "shared_decisions": [entry for entry in state.decisions if entry.get("task") != task.task_id],
                     "recalled_lessons": task.recalled_lessons,
                     "reviews": reviews[-12:], "current_review": current_review, "can_review": can_review,
                     "can_revise": bool(can_review and revision_available(state, task) and task.completed_commit
@@ -643,10 +645,10 @@ class Workspace:
             return {"tasks": [task_id for task_id, _ in results], "message": message}
         if name == "project-memory":
             text = project_memory(repo, cfg.manager_dir)
-            return {"text": text, "revision": memory_revision(text)}
+            return {"text": text, "revision": memory_revision(text), "limit": MAX_MEMORY}
         if name == "save-memory":
-            save_memory(repo, cfg.manager_dir, data["text"], data["revision"])
-            return {"message": "Project memory saved for future runs."}
+            warnings = save_memory(repo, cfg.manager_dir, data["text"], data["revision"])
+            return {"message": " ".join(["Project memory saved for future runs.", *warnings])}
         if name == "search-recall":
             return search_recall(repo, cfg.manager_dir, data["query"])
         if name == "open-recall-source":
