@@ -140,11 +140,21 @@ def _lesson_text(value, label: str, limit: int) -> str:
     return value.strip()
 
 
-def remember(repo: Path, manager_dir: str, source: dict, title: str, text: str) -> dict:
+def remember(repo: Path, manager_dir: str, source: dict, title: str, text: str, *, approve_untrusted: bool = False) -> dict:
+    """Save a lesson from an accepted checkpoint.
+
+    A ticket imported from an issue tracker carries text anyone with access could write, and the agent summary
+    built from it inherits that. Lessons from such tickets need ``approve_untrusted``, and every lesson is
+    scanned like project memory: secrets and hidden characters are refused, override phrasing needs approval.
+    """
+    from .memory import scan_memory
     title = _lesson_text(title, "a lesson title", 160)
     if len(title.splitlines()) != 1:
         raise ValueError("Use one line for the lesson title.")
     text = _lesson_text(text, "a lesson", 600)
+    problems, warnings = scan_memory(f"{title}\n{text}")
+    if problems:
+        raise ValueError("Lesson not saved. " + " ".join(problems).replace("project memory", "lessons"))
     root = _root(repo, manager_dir)
     run_dir = _run_directory(repo, manager_dir, source["run"])
     with backlog_lock(repo, "project-memory.lock"):
@@ -156,6 +166,11 @@ def remember(repo: Path, manager_dir: str, source: dict, title: str, text: str) 
                 or task.checkpoint_commit != source["checkpoint"] or review.get("outcome") != "accepted"
                 or task_evidence(run_dir, task).get("checkpoint_commit") != task.checkpoint_commit):
             raise ValueError("Save lessons from the current accepted checkpoint. Refresh the ticket and review its evidence.")
+        untrusted = bool(task.source_url)
+        if (untrusted or warnings) and not approve_untrusted:
+            reason = (f"This ticket was imported from {task.source_url}, so its text came from outside this repository."
+                      if untrusted else warnings[0])
+            raise ValueError(f"{reason} Read the lesson, then confirm you reviewed it to save.")
         lessons = load_lessons(repo, manager_dir)
         source = {key: source[key] for key in ("run", "task", "checkpoint")}
         for lesson in lessons:
@@ -165,7 +180,9 @@ def remember(repo: Path, manager_dir: str, source: dict, title: str, text: str) 
         touched = [file["path"] for file in task_evidence(run_dir, task).get("changes", {}).get("files", [])
                    if isinstance(file, dict) and isinstance(file.get("path"), str)][:MAX_TOUCHED]
         value = {"id": uuid4().hex, "title": title, "text": text, "source": source,
-                 "saved_at": datetime.now(timezone.utc).isoformat(), "source_type": "accepted_checkpoint",
+                 "saved_at": datetime.now(timezone.utc).isoformat(),
+                 "source_type": "imported_issue" if untrusted else "accepted_checkpoint",
+                 "reviewed_untrusted": bool(untrusted or warnings),
                  "touches_paths": touched, "verified_commit": task.checkpoint_commit}
         ensure_local_exclude(repo, ".manager")
         if manager_dir != ".manager":

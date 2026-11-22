@@ -312,3 +312,5 @@ dialog footer { border-top: 1px solid var(--border); justify-content: flex-end; 
 .notify-toggle[aria-pressed="true"] { color: var(--accent); }
 .decision-list { margin: 0; padding: 10px 14px 10px 30px; display: grid; gap: 6px; font-size: 13px; }
 .lesson-status { display: flex; align-items: center; gap: 6px; margin: 4px 0; color: var(--muted); }
+.nudge-tag { margin-left: auto; font: 650 10px var(--mono); color: #f2c26b; }
+.nudge-note { border-left: 3px solid #f2c26b; padding: 8px 12px; background: #2a2416; border-radius: 6px; }

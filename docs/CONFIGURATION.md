@@ -23,6 +23,8 @@ the manager before editing them. Missing settings use the defaults in
 | `keep_task_worktrees` | `true` | Keep task worktrees for inspection |
 | `agent_cli_memory` | `false` | Let launched agents use the CLI's own self-written memory |
 | `plan_approval` | `high_risk` | Pause for your approval of the implementer's plan: `never`, `high_risk` (task agreement `"risk": "high"`), or `always` |
+| `stall_minutes` | `45` | Show a **Stalled** nudge when a running agent logs nothing for this many minutes; `null` turns it off |
+| `stale_after_hours` | `24` | Nudge when a ticket waits on you (review, question, plan, takeover) this long; `null` turns it off |
 | `review_queue_limit` | `3` | Stop starting new tasks while this many completed changes await human review; `null` turns it off |
 
 Priorities, in order: `blocker`, `critical_bug`, `high_risk`, `core`, `low_risk`,
@@ -75,8 +77,8 @@ Run `task-harbor import-issue URL --accept "Expected behavior"`. Repeat
 `--accept` for additional criteria. For GitHub, `task-harbor import-issue --label
 LABEL` queues every open issue with that label whose body lists acceptance
 criteria, using the signed-in GitHub CLI in the repository's directory. Schedule
-it with cron or Task Scheduler to pick up newly labeled issues; it is read-only
-on GitHub. Import reads the title and stable ID,
+it with cron or Task Scheduler, or run `task-harbor watch --label LABEL` to poll
+continuously, to pick up newly labeled issues; both are read-only on GitHub. Import reads the title and stable ID,
 adds the source link to the local backlog, and preserves any existing task for
 that issue. The command leaves issue status and comments under your control.
 

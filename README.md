@@ -86,6 +86,19 @@ canceled) with that label. A draft pull request for an issue from the same GitHu
 repository says `Resolves #N`, so GitHub links them and closes the issue when the
 pull request merges.
 
+To keep watching instead of scheduling, run `task-harbor watch`. It polls every
+five minutes (60 seconds at the least), backs off when a poll fails, and records
+its last poll in `.manager/watch.json`. Add `--delegate` to also run each newly
+queued ticket the readiness lint calls Ready, one at a time. That uses agent
+calls. Tickets that need detail stay queued for you. Nothing is posted back to
+the tracker.
+
+```sh
+task-harbor watch --label harbor
+task-harbor watch --label harbor --delegate
+task-harbor watch --label harbor --once      # for cron or Task Scheduler
+```
+
 Both forms check open pull requests first. An issue whose title matches an open
 pull request is skipped when importing by label and noted when importing by URL,
 since duplicate work is a common reason agent pull requests are rejected.
@@ -188,6 +201,19 @@ verifies it again. The queue shows how long each change has waited for review.
 Unreviewed changes are the bottleneck, so Harbor stops starting new tasks while
 `review_queue_limit` completed changes (default 3) wait for your decision. Record
 feedback, then resume. Set the limit to `null` to turn this off.
+
+Work that goes quiet gets a nudge. A running agent that logs nothing for
+`stall_minutes` (default 45) shows **Stalled**, and so does a ticket that has
+waited on you (a review, a question, a plan, or your own takeover) for
+`stale_after_hours` (default 24). Nudges appear in the queue and on the ticket.
+`task-harbor nudges` lists them. A stalled run can also send a desktop
+notification.
+
+Lessons saved from tickets imported from an issue tracker need a second
+confirmation, because anyone who can edit the issue wrote part of what the agent
+saw. Every lesson is scanned like project memory: secrets and hidden characters
+are refused, and lines that read like instructions to override the agent's rules
+need the same confirmation.
 
 Record your decision with minutes spent, then see the effort behind each accepted
 change, counting attempts that were rejected or abandoned:

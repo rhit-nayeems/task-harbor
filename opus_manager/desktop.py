@@ -12,6 +12,7 @@ import sys
 import threading
 import webbrowser
 from dataclasses import asdict, replace
+from datetime import datetime, timezone
 from hashlib import sha256
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -32,6 +33,7 @@ from .insights import connections, usage_stats
 from .ledger import summary as ledger_summary, ticket_ledger
 from .memory import MAX_MEMORY, memory_revision, project_memory, save_memory
 from .models import TaskStatus
+from .nudges import last_activity, nudge
 from .offline import read_config, readiness
 from .onboarding import append_task, append_tasks, existing_tasks, new_task, next_task_id, setup
 from .orchestrator import Orchestrator
@@ -209,6 +211,8 @@ class Workspace:
         latest = self._latest_runs(runs)
         reviews = {}
         activity = {}
+        quiet = {}
+        now = datetime.now(timezone.utc)
         rows = []
         for task_id in dict.fromkeys([*tasks, *latest]):
             saved = latest.get(task_id)
@@ -218,6 +222,7 @@ class Workspace:
                 activity[directory] = _run_active(directory / "manager.lock")
                 reviews[directory] = {(item.get("task"), item.get("checkpoint")): item.get("outcome")
                                       for item in load_feedback(directory)}
+                quiet[directory] = last_activity(directory)
             active = activity.get(directory, False)
             claim = state.human_takeover if state else None
             human = bool(claim and claim["task"] == task_id)
@@ -253,6 +258,10 @@ class Workspace:
                 "can_takeover": bool(state and task.worktree_path and not task.completed_commit
                                      and task.status.value in {"READY", "IMPLEMENTING", "QA", "QA_FAIL", "QA_PASSED"}),
             })
+        for row in rows:
+            run_latest, per_task = quiet.get(runs / row["run_id"], (None, {})) if row["run_id"] else (None, {})
+            row["nudge"] = nudge(row, run_latest, per_task.get(row["id"]), now,
+                                 stall_minutes=cfg.stall_minutes, stale_hours=cfg.stale_after_hours)
         return rows, latest
 
     def snapshot(self, selected: str | None):
@@ -662,7 +671,8 @@ class Workspace:
             manager = Orchestrator.resume(repo, cfg, source["run"])
             manager._acquire_run_lock()
             try:
-                remember(repo, cfg.manager_dir, source, data["title"], data["text"])
+                remember(repo, cfg.manager_dir, source, data["title"], data["text"],
+                         approve_untrusted=data.get("approve_untrusted") is True)
             finally:
                 manager._release_run_lock()
             return {"message": "Lesson saved for relevant future runs."}
@@ -944,3 +954,20 @@ def main(argv=None):
     parsed = parser.parse_args(args)
     preferences = _desktop_preferences()
     return open_workspace(parsed.repo.resolve() if parsed.repo else _last_project(preferences), preferences=preferences)
+
+
+def nudges_command(repo: Path, args) -> int:
+    """Print stalled agents and tickets that have waited on a person longer than configured."""
+    workspace = Workspace(repo)
+    rows, _ = workspace._queue(*workspace._inputs())
+    found = [{"task": row["id"], "title": row["title"], "run_id": row["run_id"], **row["nudge"]}
+             for row in rows if row.get("nudge")]
+    if args.json:
+        print(json.dumps({"nudges": found}, indent=2))
+        return 0
+    if not found:
+        print("Nothing has stalled or waited too long.")
+        return 0
+    for item in sorted(found, key=lambda entry: -entry["minutes"]):
+        print(f"{item['task']}  {item['title']}\n  {item['text']}" + (f"\n  Run: {item['run_id']}" if item["run_id"] else ""))
+    return 0

@@ -335,7 +335,8 @@ def linear_labeled_issues(label: str, *, limit: int) -> list[IssueReference]:
     return issues
 
 
-def import_labeled_issues(repo: Path, label: str, *, limit: int = 50, tracker: str = "github") -> int:
+def import_labeled_issues(repo: Path, label: str, *, limit: int = 50, tracker: str = "github",
+                          collect: list[str] | None = None) -> int:
     """Queue every open issue with ``label`` whose body states acceptance criteria.
 
     Run it on a schedule (cron or Task Scheduler) to pick up newly labeled issues without
@@ -361,6 +362,8 @@ def import_labeled_issues(repo: Path, label: str, *, limit: int = 50, tracker: s
                                                  description=draft["description"])
         if added:
             added_count += 1
+            if collect is not None:
+                collect.append(task_id)
             print(f"Queued {task_id}: {draft['title']}")
     already = len(issues) - added_count
     print(f"{added_count} queued from {len(issues)} open {'GitHub' if tracker == 'github' else 'Linear'} issues labeled '{label}'"

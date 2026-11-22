@@ -76,6 +76,16 @@ Python fallback: python -m task_harbor
     roadmap.add_argument("--yes", action="store_true", help="Confirm without prompting")
     ledger = sub.add_parser("ledger", help="Human minutes, agent calls, and cost per accepted change; no model calls")
     ledger.add_argument("--json", action="store_true")
+    nudges = sub.add_parser("nudges", help="Show stalled agents and tickets waiting on you too long; no model calls")
+    nudges.add_argument("--json", action="store_true", help="Print machine-readable nudges")
+    watch = sub.add_parser("watch", help="Poll for newly labeled issues and queue them; optionally delegate Ready ones")
+    watch.add_argument("--label", required=True, help="Issue label to watch")
+    watch.add_argument("--tracker", choices=["github", "linear"], default="github")
+    watch.add_argument("--interval", type=int, default=300, help="Seconds between polls (default 300, minimum 60)")
+    watch.add_argument("--limit", type=int, default=50, help="Most labeled issues to read per poll (default 50)")
+    watch.add_argument("--once", action="store_true", help="Poll once and exit, for cron or Task Scheduler")
+    watch.add_argument("--delegate", action="store_true",
+                       help="Also run each newly queued ticket the readiness lint calls Ready (uses agent calls)")
     lint = sub.add_parser("lint", help="Check unplanned tickets for agent readiness; no model calls")
     lint.add_argument("--strict", action="store_true", help="Exit 1 unless every unplanned ticket is ready")
     project = sub.add_parser("project-issues", help="List repository issues from a GitHub Projects board")
@@ -318,6 +328,13 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "ledger":
             from .ledger import ledger_command
             return ledger_command(repo, args)
+        if args.command == "nudges":
+            from .desktop import nudges_command
+            return nudges_command(repo, args)
+        if args.command == "watch":
+            from .watch import watch
+            return watch(repo, args.label, tracker=args.tracker, interval=args.interval, limit=args.limit,
+                         once=args.once, delegate_new=args.delegate)
         if args.command == "lint":
             from .roadmap_cli import lint_command
             return lint_command(repo, args)

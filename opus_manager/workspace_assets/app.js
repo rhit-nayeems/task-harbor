@@ -74,7 +74,7 @@ function renderQueue() {
     const items = matches.filter((item) => item.category === key);
     if (!items.length) return "";
     return `<section><h2 class="group-label">${name} <span class="muted">· ${items.length}</span></h2><div class="ticket-list">${items.map((item) =>
-      `<button type="button" class="ticket-row" data-ticket="${escape(item.id)}" aria-current="${selected === item.id}"><span class="row-meta"><span class="dot ${key}"></span>${escape(ticketReference(item))}${key === "review" && waitingFor(item.id) ? `<span class="waiting-age">${escape(waitingFor(item.id))}</span>` : ""}</span><span class="row-title">${escape(item.title)}</span></button>`
+      `<button type="button" class="ticket-row" data-ticket="${escape(item.id)}" aria-current="${selected === item.id}"><span class="row-meta"><span class="dot ${key}"></span>${escape(ticketReference(item))}${key === "review" && waitingFor(item.id) ? `<span class="waiting-age">${escape(waitingFor(item.id))}</span>` : ""}${item.nudge ? `<span class="nudge-tag" title="${escape(item.nudge.text)}">${item.nudge.kind === "stalled" ? "Stalled" : "Waiting long"}</span>` : ""}</span><span class="row-title">${escape(item.title)}</span></button>`
     ).join("")}</div></section>`;
   }).join("") || '<p class="empty">No matching tickets.</p>');
 }
@@ -233,7 +233,8 @@ function overview(item) {
     : [questionsCard(item), description, prerequisiteCard(item),
        pending && !Object.keys(item.questions ?? {}).length ? `<div class="callout"><span aria-hidden="true">!</span><div>${escape(pending)}</div></div>` : "",
        verification, criteria, revision, risks, reviewCard(item)];
-  return `<div class="stack">${sections.join("")}</div>`;
+  const nudgeNote = item.nudge ? `<p class="nudge-note">${escape(item.nudge.text)}</p>` : "";
+  return `<div class="stack">${nudgeNote}${sections.join("")}</div>`;
 }
 
 function byReviewRisk(files) {
@@ -392,7 +393,7 @@ function inspector(item) {
 let seenAttention = null;
 
 function attentionReason(row) {
-  if (row.active) return null;
+  if (row.active) return row.nudge?.kind === "stalled" ? "may be stuck" : null;
   if (row.plan_awaiting) return "plan awaits your approval";
   if (row.category === "review") return "ready for your review";
   if (row.category === "attention") return row.human ? null : "needs your attention";
@@ -1489,8 +1490,13 @@ function saveLesson(item) {
   showDialog("Save a lesson", `<p class="message">Future agents can recall this lesson when it matches their ticket.</p>
     <p class="micro muted">Source · ${escape(item.id)} · <code>${escape(item.checkpoint.slice(0, 12))}</code></p>
     <label>Title<input name="title" required maxlength="160"></label>
-    <label>Lesson<textarea name="text" required maxlength="600" rows="5"></textarea></label>`, "Save lesson",
-    (form) => perform({action: "remember", project, source, title: form.get("title").trim(), text: form.get("text").trim()}));
+    <label>Lesson<textarea name="text" required maxlength="600" rows="5"></textarea></label>
+    ${item.source_url ? `<p class="message">This ticket was imported from an issue tracker, so its text and the agent's
+      summary of it came from outside this repository. Future agents will read this lesson as guidance.</p>` : ""}
+    <label class="board-queued-toggle"><input type="checkbox" name="approve" ${item.source_url ? "required" : ""}>
+      I read this lesson and it contains no instructions I did not intend</label>`, "Save lesson",
+    (form) => perform({action: "remember", project, source, title: form.get("title").trim(), text: form.get("text").trim(),
+      approve_untrusted: form.get("approve") === "on"}));
   $("form").elements.title.value = item.title.slice(0, 160);
   $("form").elements.text.value = item.summary?.slice(0, 600) || "";
 }

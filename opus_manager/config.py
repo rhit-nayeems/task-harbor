@@ -50,6 +50,10 @@ class Config:
     review_queue_limit: int | None = 3
     # Pause for a human to approve the plan before implementing: never, high_risk (task agreement risk "high"), or always.
     plan_approval: str = "high_risk"
+    # Nudge when a running agent logs nothing for this many minutes; null disables.
+    stall_minutes: int | None = 45
+    # Nudge when a ticket waits on a person (review, decision, takeover) this many hours; null disables.
+    stale_after_hours: float | None = 24
     keep_task_worktrees: bool = True
     manager_dir: str = ".manager"
     backlog_file: str = "BACKLOG.md"
@@ -82,6 +86,11 @@ class Config:
                     raise ValueError(f"Invalid {name}: {value!r}")
         if self.plan_approval not in {"never", "high_risk", "always"}:
             raise ValueError("plan_approval must be never, high_risk, or always")
+        if self.stall_minutes is not None and (type(self.stall_minutes) is not int or self.stall_minutes < 1):
+            raise ValueError("stall_minutes must be a positive integer or null")
+        hours = self.stale_after_hours
+        if hours is not None and (type(hours) not in (int, float) or hours <= 0):
+            raise ValueError("stale_after_hours must be a positive number or null")
         limit = self.review_queue_limit
         if limit is not None and (type(limit) is not int or limit < 1):
             raise ValueError("review_queue_limit must be a positive integer or null")
