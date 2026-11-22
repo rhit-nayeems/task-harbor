@@ -75,3 +75,41 @@ def test_recall_finds_superseded_checkpoint_evidence(tmp_path):
     assert recovered["summary"] == evidence["summary"]
     result = workspace.action({"action": "search-recall", "query": "scripted fix"})
     assert [item["checkpoint"] for item in result["evidence"]] == [old_commit]
+
+
+def test_lessons_go_stale_when_their_files_change_and_can_be_confirmed(tmp_path):
+    import subprocess
+
+    from opus_manager.recall import lesson_status, recall_lessons
+
+    repo = tmp_path / "repo"
+    assert demo(repo) == 0
+    cfg = read_config(repo)
+    workspace = Workspace(repo)
+    item = workspace.snapshot("BUG-001")["detail"]
+    reference = {"run": item["run_id"], "task": item["id"], "checkpoint": item["checkpoint"]}
+    workspace.action({"action": "feedback", **reference, "outcome": "accepted", "minutes": 2})
+    workspace.action({"action": "remember", "source": reference, "title": "Empty search response",
+                      "text": "Represent an empty search explicitly."})
+    lesson = load_lessons(repo, cfg.manager_dir)[0]
+    assert lesson["touches_paths"] and lesson["verified_commit"] == reference["checkpoint"]
+    task = BacklogTask("NEXT-001", "Improve empty search response", acceptance_criteria=["Return no results."])
+
+    # Put the source checkpoint on the current branch, then change one of its files.
+    subprocess.run(["git", "merge", "-q", "--no-edit", reference["checkpoint"]], cwd=repo, check=True, capture_output=True)
+    assert lesson_status(repo, lesson)["state"] == "current"
+    assert recall_lessons(task, [lesson], repo) == [lesson]
+    touched = repo / lesson["touches_paths"][0]
+    touched.write_text(touched.read_text(encoding="utf-8") + "\n# changed later\n", encoding="utf-8")
+    subprocess.run(["git", "commit", "-qam", "Change the lesson's file"], cwd=repo, check=True, capture_output=True)
+    status = lesson_status(repo, lesson)
+    assert status == {"state": "stale", "changed": [lesson["touches_paths"][0]]}
+    assert recall_lessons(task, [lesson], repo) == []
+    assert recall_lessons(task, [lesson]) == [lesson]
+    assert workspace.action({"action": "search-recall", "query": "empty search"})["lessons"][0]["status"]["state"] == "stale"
+
+    workspace.action({"action": "confirm-lesson", "id": lesson["id"]})
+    confirmed = load_lessons(repo, cfg.manager_dir)[0]
+    assert lesson_status(repo, confirmed)["state"] == "current"
+    assert recall_lessons(task, [confirmed], repo) == [confirmed]
+    assert lesson_status(repo, {"title": "old", "text": "no provenance"})["state"] == "unknown"

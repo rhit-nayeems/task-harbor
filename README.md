@@ -414,6 +414,10 @@ Use **Recall** to search saved run evidence and project lessons. After accepting
 a checkpoint, use **Save lesson** to capture a decision or technique with its
 source. Relevant lessons appear in future delegation briefs. Archiving a
 lesson removes it from new briefs while existing runs retain their snapshots.
+Each lesson remembers which files its source change touched. When any of those
+files changes on your current branch after the lesson's commit, Recall marks the
+lesson **Stale** and new briefs skip it. Choose **Still true** to confirm it at
+the current commit, or **Archive** to retire it.
 
 Build a native bundle on Windows, macOS, or Linux with
 `python scripts/build_desktop.py` after installing `pyinstaller`. The bundle

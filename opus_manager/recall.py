@@ -8,7 +8,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from .backlog import backlog_lock
-from .gitops import ensure_local_exclude
+from .gitops import ensure_local_exclude, git
 from .models import BacklogTask, TaskStatus
 from .reporting import load_feedback, task_evidence
 from .state import atomic_write_json, load_state
@@ -19,6 +19,7 @@ TOKEN = re.compile(r"[^\W_]{3,}", re.UNICODE)
 COMMON = {"the", "and", "for", "with", "this", "that", "from", "only", "should", "when", "into", "add",
           "update", "task", "change", "work", "must", "use", "new", "fix", "return"}
 RECALL_LIMIT = 5
+MAX_TOUCHED = 30
 
 
 def _words(text: str) -> set[str]:
@@ -43,12 +44,39 @@ def load_lessons(repo: Path, manager_dir: str) -> list[dict]:
     return json.loads(path.read_text(encoding="utf-8"))["lessons"] if path.is_file() else []
 
 
-def recall_lessons(task: BacklogTask, lessons: list[dict]) -> list[dict]:
+def lesson_status(repo: Path, lesson: dict) -> dict:
+    """Whether the files behind a lesson changed on the current branch since it was last verified.
+
+    ``current``: none of the touched files changed. ``stale``: some did; recall skips the lesson until someone
+    confirms it. ``unmerged``: the source checkpoint is not on the current branch yet. ``unknown``: an older lesson
+    without provenance, or a commit Git no longer has.
+    """
+    commit, paths = lesson.get("verified_commit"), lesson.get("touches_paths") or []
+    if not commit or not paths:
+        return {"state": "unknown", "changed": []}
+    if git(repo, "cat-file", "-e", f"{commit}^{{commit}}", check=False).code != 0:
+        return {"state": "unknown", "changed": []}
+    if git(repo, "merge-base", "--is-ancestor", commit, "HEAD", check=False).code != 0:
+        return {"state": "unmerged", "changed": []}
+    changed = [name for name in git(repo, "diff", "--no-renames", "--name-only", commit, "HEAD", "--", *paths,
+                                    check=False).stdout.splitlines() if name]
+    return {"state": "stale" if changed else "current", "changed": changed}
+
+
+def recall_lessons(task: BacklogTask, lessons: list[dict], repo: Path | None = None) -> list[dict]:
+    """Best-matching approved lessons; with ``repo``, lessons whose files changed since are left out."""
     terms = _words(" ".join([task.title, task.description or "", *task.acceptance_criteria]))
     ranked = [(_score(terms, lesson["title"], lesson["text"]), lesson)
               for lesson in lessons if not lesson.get("archived")]
     ranked.sort(key=lambda item: (item[0], item[1]["saved_at"], item[1]["id"]), reverse=True)
-    return [lesson for score, lesson in ranked if score > 0][:RECALL_LIMIT]
+    chosen = []
+    for score, lesson in ranked:
+        if score <= 0 or len(chosen) == RECALL_LIMIT:
+            break
+        if repo is not None and lesson_status(repo, lesson)["state"] == "stale":
+            continue
+        chosen.append(lesson)
+    return chosen
 
 
 def _run_directory(repo: Path, manager_dir: str, run_id: str) -> Path:
@@ -134,13 +162,34 @@ def remember(repo: Path, manager_dir: str, source: dict, title: str, text: str) 
             if ((lesson["source"], lesson["title"], lesson["text"]) == (source, title, text)
                     and not lesson.get("archived")):
                 return lesson
+        touched = [file["path"] for file in task_evidence(run_dir, task).get("changes", {}).get("files", [])
+                   if isinstance(file, dict) and isinstance(file.get("path"), str)][:MAX_TOUCHED]
         value = {"id": uuid4().hex, "title": title, "text": text, "source": source,
-                 "saved_at": datetime.now(timezone.utc).isoformat()}
+                 "saved_at": datetime.now(timezone.utc).isoformat(), "source_type": "accepted_checkpoint",
+                 "touches_paths": touched, "verified_commit": task.checkpoint_commit}
         ensure_local_exclude(repo, ".manager")
         if manager_dir != ".manager":
             ensure_local_exclude(repo, manager_dir)
         atomic_write_json(root / "memory-lessons.json", {"version": 1, "lessons": [*lessons, value]})
         return value
+
+
+def confirm_lesson(repo: Path, manager_dir: str, identifier: str) -> dict:
+    """Record that a lesson still holds at the current commit, so recall uses it again."""
+    if not isinstance(identifier, str) or not LESSON_ID.fullmatch(identifier):
+        raise ValueError("Choose a saved lesson.")
+    current = git(repo, "rev-parse", "HEAD", check=False)
+    if current.code != 0:
+        raise ValueError("Commit something on the current branch before confirming lessons.")
+    with backlog_lock(repo, "project-memory.lock"):
+        lessons = load_lessons(repo, manager_dir)
+        lesson = next((lesson for lesson in lessons if lesson["id"] == identifier and not lesson.get("archived")), None)
+        if lesson is None:
+            raise ValueError("This lesson could not be found.")
+        lesson["verified_commit"] = current.stdout.strip()
+        lesson["verified_at"] = datetime.now(timezone.utc).isoformat()
+        atomic_write_json(_root(repo, manager_dir) / "memory-lessons.json", {"version": 1, "lessons": lessons})
+        return lesson
 
 
 def archive_lesson(repo: Path, manager_dir: str, identifier: str) -> None:
@@ -164,7 +213,7 @@ def search_recall(repo: Path, manager_dir: str, query: str) -> dict:
     lessons = [lesson for lesson in load_lessons(repo, manager_dir) if not lesson.get("archived")]
     indexed = [(_score(terms, lesson["title"], lesson["text"]), lesson) for lesson in lessons]
     indexed.sort(key=lambda pair: (pair[0], pair[1]["saved_at"]), reverse=True)
-    matches = [lesson for score, lesson in indexed if score or not terms][:20]
+    matches = [{**lesson, "status": lesson_status(repo, lesson)} for score, lesson in indexed if score or not terms][:20]
     if not terms:
         return {"lessons": matches, "evidence": []}
     evidence_matches = []

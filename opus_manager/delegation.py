@@ -59,7 +59,7 @@ def delegation_brief(repo: Path, task_id: str, draft_base: str | None = None, re
         destination = "Save the change and review evidence locally."
 
     memory = project_memory(repo, cfg.manager_dir)
-    lessons = recall_lessons(task, load_lessons(repo, cfg.manager_dir))
+    lessons = recall_lessons(task, load_lessons(repo, cfg.manager_dir), repo)
     scope = [str(repo), asdict(cfg), task.to_dict(), contracts.get(task_id), base_commit, draft_base, remote, destination, memory, lessons]
     if required:
         scope.append([item.to_dict() for item in required.values()])

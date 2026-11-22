@@ -168,7 +168,7 @@ class Orchestrator:
         for task in tasks.values():
             if task.status == TaskStatus.COMPLETE:
                 continue
-            selected_lessons = (recall_lessons(task, lessons) if lesson_snapshot is None
+            selected_lessons = (recall_lessons(task, lessons, repo) if lesson_snapshot is None
                                 else lesson_snapshot.get(task.task_id, []))
             if selected_lessons:
                 task.recalled_lessons = selected_lessons

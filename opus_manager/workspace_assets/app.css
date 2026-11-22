@@ -311,3 +311,4 @@ dialog footer { border-top: 1px solid var(--border); justify-content: flex-end; 
 .notify-toggle { margin-left: auto; min-height: 26px; padding: 3px 8px; font-size: 11px; }
 .notify-toggle[aria-pressed="true"] { color: var(--accent); }
 .decision-list { margin: 0; padding: 10px 14px 10px 30px; display: grid; gap: 6px; font-size: 13px; }
+.lesson-status { display: flex; align-items: center; gap: 6px; margin: 4px 0; color: var(--muted); }

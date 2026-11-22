@@ -291,6 +291,16 @@ function context(item) {
   </div>`;
 }
 
+function lessonStatus(status) {
+  const labels = {
+    current: ["done", "Current: its files have not changed"],
+    stale: ["attention", `Stale: ${status?.changed?.length ?? 0} of its files changed. Recall skips it.`],
+    unmerged: ["waiting", "Its source change is not on this branch yet"],
+  };
+  const [tone, text] = labels[status?.state] ?? [];
+  return text ? `<p class="micro lesson-status"><span class="dot ${tone}"></span>${escape(text)}</p>` : "";
+}
+
 function decisionList(entries, withTask) {
   return `<ul class="decision-list">${entries.map((entry) => `<li>${escape(entry.text)}${withTask
     ? ` <span class="micro muted">${escape(entry.task)}</span>` : ""}</li>`).join("")}</ul>`;
@@ -1493,8 +1503,10 @@ function browseRecall() {
     const matches = await api("/api/action", {action: "search-recall", project, query});
     if (!panel.isConnected || !dialog.open || version !== searchVersion) return;
     const lessons = matches.lessons.map((lesson, index) => `<div class="recall-result"><strong>${escape(lesson.title)}</strong>
+      ${lessonStatus(lesson.status)}
       <p>${escape(lesson.text)}</p><div class="onboarding-actions">
       <button class="button quiet" type="button" data-lesson-source="${index}">View source</button>
+      ${lesson.status?.state === "stale" ? `<button class="button secondary" type="button" data-confirm="${index}">Still true</button>` : ""}
       <button class="button quiet" type="button" data-archive="${index}">Archive</button></div></div>`).join("");
     const evidence = matches.evidence.map((item, index) => `<div class="recall-result"><strong>${escape(item.title)}</strong>
       <p class="mono micro">${escape(item.task)} · ${escape(item.checkpoint.slice(0, 12))}</p><p>${escape(item.summary)}</p>
@@ -1505,6 +1517,13 @@ function browseRecall() {
       () => openRecallSource(project, matches.lessons[button.dataset.lessonSource].source)));
     panel.querySelectorAll("[data-evidence-source]").forEach((button) => button.addEventListener("click",
       () => openRecallSource(project, memorySource(matches.evidence[button.dataset.evidenceSource]))));
+    panel.querySelectorAll("[data-confirm]").forEach((button) => button.addEventListener("click", () => {
+      const lesson = matches.lessons[button.dataset.confirm];
+      showDialog("Confirm lesson", `<p class="message">Files behind <strong>${escape(lesson.title)}</strong> changed since it was saved:</p>
+        <ul class="decision-list">${lesson.status.changed.map((path) => `<li><code>${escape(path)}</code></li>`).join("")}</ul>
+        <p class="message">Confirm only if the lesson still holds for the current code. Future runs will recall it again.</p>`,
+        "Still true", () => perform({action: "confirm-lesson", project, id: lesson.id}));
+    }));
     panel.querySelectorAll("[data-archive]").forEach((button) => button.addEventListener("click", () => {
       const lesson = matches.lessons[button.dataset.archive];
       showDialog("Archive lesson", `<p class="message">Future runs will skip <strong>${escape(lesson.title)}</strong>.</p>`,

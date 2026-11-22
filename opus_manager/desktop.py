@@ -36,7 +36,7 @@ from .offline import read_config, readiness
 from .onboarding import append_task, append_tasks, existing_tasks, new_task, next_task_id, setup
 from .orchestrator import Orchestrator
 from .preflight import project_recipe
-from .recall import archive_lesson, read_recall_source, remember, search_recall
+from .recall import archive_lesson, confirm_lesson, read_recall_source, remember, search_recall
 from .revisions import revision_available
 from .roadmap import parse_roadmap, source_fingerprint
 from .roadmap_intake import (accepted_items, build_roadmap_tasks, link_written_ids, locate_roadmap, plan_mark_done,
@@ -669,6 +669,9 @@ class Workspace:
         if name == "archive-lesson":
             archive_lesson(repo, cfg.manager_dir, data["id"])
             return {"message": "Lesson archived."}
+        if name == "confirm-lesson":
+            confirm_lesson(repo, cfg.manager_dir, data["id"])
+            return {"message": "Lesson confirmed at the current commit. Future runs can recall it again."}
         if name == "draft-capture":
             return draft_from_notes(cfg, data["kind"], data["notes"])
         if name == "save-capture":

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Track where lessons come from: a saved lesson records the files its accepted change touched and the commit it was verified at. Recall marks it **Stale** once those files change on the current branch and leaves it out of new briefs until you choose **Still true** or archive it.
 - Share decisions across tasks: implementers list cross-cutting choices under **Decisions**, and when a task merges, later implementers in the run receive them (dependencies first, at most 12). They appear in the ticket's Context view and the handoff packet.
 - Scan project memory before it reaches agents: refuse private keys, tokens, API keys and hidden or text-direction characters, warn about rule-override phrasing, and show a character usage line while editing.
 - Add plan approval for high-risk tasks: the implementer writes a plan without editing, the run waits, and after **Approve plan** (or `task-harbor approve-plan`) the same session implements it. **Request changes** sends a note for a new plan. `plan_approval` can be `never`, `high_risk` (default), or `always`.
