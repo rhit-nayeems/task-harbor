@@ -53,7 +53,7 @@ export function useStage() {
  */
 export function useCanvasLoop(
   draw: (ctx: CanvasRenderingContext2D, w: number, h: number, t: number) => void,
-  opts: { dprCap?: number } = {},
+  opts: { dprCap?: number; fps?: number } = {},
 ) {
   const ref = useRef<HTMLCanvasElement>(null);
   const { paused, reduced } = useMotion();
@@ -65,7 +65,8 @@ export function useCanvasLoop(
     if (!c) return;
     const ctx = c.getContext("2d");
     if (!ctx) return;
-    let w = 0, h = 0, raf = 0, last = performance.now();
+    let w = 0, h = 0, raf = 0, last = performance.now(), lastDraw = 0;
+    const minInterval = opts.fps ? 1000 / opts.fps : 0;
     let visible = true;
     const still = paused || reduced;
     const size = () => {
@@ -81,17 +82,20 @@ export function useCanvasLoop(
     const running = () => !still && visible && !document.hidden;
     const loop = (now: number) => {
       if (!running()) { raf = 0; return; }
-      const dt = Math.min(0.05, (now - last) / 1000);
-      last = now;
-      tRef.current += dt * MOTION_SPEED;
-      drawRef.current(ctx, w, h, tRef.current);
+      if (!minInterval || now - lastDraw >= minInterval) {
+        const dt = Math.min(0.1, (now - last) / 1000);
+        last = now;
+        lastDraw = now;
+        tRef.current += dt * MOTION_SPEED;
+        drawRef.current(ctx, w, h, tRef.current);
+      }
       raf = requestAnimationFrame(loop);
     };
     const kick = () => {
-      if (running() && !raf) { last = performance.now(); raf = requestAnimationFrame(loop); }
+      if (running() && !raf) { last = performance.now(); lastDraw = 0; raf = requestAnimationFrame(loop); }
     };
     // Stop when offscreen (with margin) or tab hidden.
-    const io = new IntersectionObserver(([e]) => { visible = !!e?.isIntersecting; kick(); }, { rootMargin: "150px" });
+    const io = new IntersectionObserver(([e]) => { visible = !!e?.isIntersecting; kick(); }, { rootMargin: "120px" });
     io.observe(c);
     document.addEventListener("visibilitychange", kick);
     // When still, redraw a frozen frame on scroll so scroll-driven scenes stay readable.
@@ -108,7 +112,7 @@ export function useCanvasLoop(
       document.removeEventListener("visibilitychange", kick);
       window.removeEventListener("scroll", onScroll);
     };
-  }, [paused, reduced, opts.dprCap]);
+  }, [paused, reduced, opts.dprCap, opts.fps]);
   return ref;
 }
 
