@@ -156,8 +156,8 @@ export function HarborPage({ children }: { children: ReactNode }) {
   return (
     <div className="theme-mono site-root bg-mono-bg text-mono-fg">
       <div className="site-intro">
-        <HarborField />
         <section className="site-hero" id="top" aria-labelledby="hero-title">
+          <HarborField />
           <SiteHeader />
           <div className="site-shell hero-grid">
             <div className="hero-copy hero-enter">

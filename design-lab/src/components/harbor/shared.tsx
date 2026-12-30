@@ -48,13 +48,39 @@ export const REQUIREMENTS = "Python 3.11+ · Git · an authenticated provider";
 export function InstallCommand({ tone = "dark" }: { tone?: "dark" | "paper" | "mono" }) {
   const [state, setState] = useState<"idle" | "ok" | "fail">("idle");
   const codeRef = useRef<HTMLElement>(null);
+  if (tone === "mono") {
+    return (
+      <div className="setup-command">
+        <span className="setup-prompt" aria-hidden="true">$</span>
+        <code ref={codeRef} className="select-all">{INSTALL}</code>
+        <button
+          type="button"
+          onClick={async () => {
+            const ok = await copyText(INSTALL);
+            setState(ok ? "ok" : "fail");
+            if (!ok && codeRef.current) {
+              const r = document.createRange();
+              r.selectNodeContents(codeRef.current);
+              const sel = window.getSelection();
+              sel?.removeAllRanges();
+              sel?.addRange(r);
+            }
+            window.setTimeout(() => setState("idle"), 1800);
+          }}
+          aria-label="Copy install command"
+        >
+          <span role="status">{state === "ok" ? "Copied" : state === "fail" ? "Select" : "Copy"}</span>
+        </button>
+      </div>
+    );
+  }
   return (
     <div
       className={`group flex w-full max-w-xl items-stretch border font-mono text-sm ${
-        tone === "mono" ? "border-mono-line/30 bg-mono-surface text-mono-fg" : tone === "dark" ? "border-ivory/30 bg-forest-deep/70 backdrop-blur" : "border-forest-deep/30 bg-ivory"
+        tone === "dark" ? "border-ivory/30 bg-forest-deep/70 backdrop-blur" : "border-forest-deep/30 bg-ivory"
       }`}
     >
-      <span className={`flex items-center px-3 select-none ${tone === "mono" ? "text-mono-muted" : "text-signal"}`} aria-hidden>$</span>
+      <span className={`flex items-center px-3 select-none ${tone === "dark" ? "text-signal" : "text-signal"}`} aria-hidden>$</span>
       <code ref={codeRef} className="flex-1 select-all overflow-x-auto whitespace-nowrap py-3 pr-3">{INSTALL}</code>
       <button
         type="button"

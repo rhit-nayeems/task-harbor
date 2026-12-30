@@ -124,16 +124,25 @@ html {
 /* ── Hero ── */
 .site-hero {
   position: relative;
+  isolation: isolate;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
 }
 
 .hero-grid {
+  position: relative;
+  z-index: 1;
   display: grid;
   grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
   gap: 56px;
   align-items: center;
   padding-block: 76px 72px;
+}
+
+.hero-copy,
+.hero-visual {
+  min-width: 0;
 }
 
 .hero-eyebrow {
@@ -166,7 +175,9 @@ html {
 
 .hero-install {
   margin-top: 28px;
+  width: 100%;
   max-width: 470px;
+  min-width: 0;
 }
 
 .hero-install .group {
@@ -314,6 +325,13 @@ html {
   color: var(--dim);
   font-size: 11.5px;
   justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+
+.term-cmd span:last-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .term-sep {
@@ -551,6 +569,10 @@ html {
   border-bottom: 1px solid var(--line);
 }
 
+.setup-steps > li > div {
+  min-width: 0;
+}
+
 .step-count {
   font: 13px/1.8 'JetBrains Mono', ui-monospace, monospace;
   font-variant-numeric: tabular-nums;
@@ -567,7 +589,9 @@ html {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  width: 100%;
   max-width: 560px;
+  min-width: 0;
 }
 
 .cmd-stack .group {
@@ -605,6 +629,7 @@ html {
 }
 
 .setup-command button {
+  flex: none;
   min-width: 84px;
   padding: 10px 14px;
   border-left: 1px solid var(--line);
@@ -830,6 +855,21 @@ html {
 
   .hero-term-body {
     padding: 13px;
+  }
+
+  .term-foot {
+    flex-wrap: wrap;
+    gap: 4px 12px;
+  }
+
+  .setup-command code {
+    font-size: 12.5px;
+    padding: 11px 10px;
+  }
+
+  .setup-command button {
+    min-width: 68px;
+    padding: 10px;
   }
 
   .team-grid {
