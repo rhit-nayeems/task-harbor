@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.10.0
 
 - Add `task-harbor watch --label LABEL`: poll GitHub or Linear for newly labeled issues, back off on failures, record status in `.manager/watch.json`, and with `--delegate` run each new Ready ticket.
 - Nudge quiet work: a **Stalled** tag for running agents with no events for `stall_minutes` (45), and for tickets waiting on you longer than `stale_after_hours` (24). Shown in the queue and ticket, listed by `task-harbor nudges`, and notified for stalled runs.

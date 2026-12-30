@@ -40,7 +40,7 @@ Help: task-harbor guide | task-harbor COMMAND --help
 Python fallback: python -m task_harbor
 """,
     )
-    p.add_argument("--version", action="version", version="%(prog)s 0.9.1")
+    p.add_argument("--version", action="version", version="%(prog)s 0.10.0")
     p.add_argument("--repo", type=_repo, default=Path.cwd(), help="Target Git repository (default: current directory)")
     sub = p.add_subparsers(dest="command")
     p.set_defaults(command="workspace", run_id=None, demo=False, browser=False, no_open=False, port=0, implicit=True)
