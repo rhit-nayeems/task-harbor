@@ -1,57 +1,31 @@
-import { SiteHeader, EngineeringTeam, ReviewSection, GettingStarted, SiteClosing } from '../../site';
-import { useRef, type ReactNode } from "react";
-import { useMotion } from "@/components/harbor/motion";
-import { GITHUB, InstallCommand } from "@/components/harbor/shared";
+import { SiteHeader, HowItWorks, GettingStarted, SiteClosing } from '../../site';
+import { GITHUB, InstallCommand } from './shared';
 
-export const clamp = (v: number, a = 0, b = 1) => Math.min(b, Math.max(a, v));
-export const smooth = (a: number, b: number, v: number) => {
-  const x = clamp((v - a) / (b - a));
-  return x * x * (3 - 2 * x);
-};
-export const TASK_GLYPHS = "-[]#*:=+>_";
-export const glyphOf = (l: number, n: number) => TASK_GLYPHS.charAt((l * 7 + n) % TASK_GLYPHS.length);
-export type RGB = [number, number, number];
-export const BG: RGB = [11, 12, 14], LINE: RGB = [198, 203, 210], FG: RGB = [243, 243, 241], MUTED: RGB = [165, 168, 174];
-export const rgba = (c: RGB, a = 1) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
-export const mix = (a: RGB, b: RGB, t: number): RGB => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
-export function useStill() {
-  const { paused, reduced } = useMotion();
-  const r = useRef(false);
-  r.current = paused || reduced;
-  return r;
-}
-
-export function HarborPage({ children }: { children: ReactNode }) {
+export function HarborPage() {
   return (
-    <div className="theme-mono site-root bg-mono-bg text-mono-fg">
-      <div className="site-intro">
-        <section className="site-hero" id="top" aria-labelledby="hero-title">
-          <SiteHeader />
-          <div className="site-shell hero-grid">
-            <div className="hero-copy hero-enter">
-              <h1 id="hero-title">
-                A small engineering team.
-                <span> In your terminal.</span>
-              </h1>
-              <p className="hero-description">
-                Run coding tasks in isolated Git worktrees with Claude Code or Codex. Your checks run first; you review every change.
-              </p>
-              <div className="hero-install">
-                <InstallCommand tone="mono" />
-              </div>
-              <div className="hero-actions">
-                <a href="#install" className="primary-link">Get started</a>
-                <a href={GITHUB} target="_blank" rel="noreferrer" className="secondary-link">GitHub ↗</a>
-              </div>
-            </div>
+    <div className="theme-mono site-root">
+      <SiteHeader />
+      <main>
+        <section className="site-shell hero" id="top" aria-labelledby="hero-title">
+          <h1 id="hero-title">
+            A small engineering team.
+            <span> In your terminal.</span>
+          </h1>
+          <p className="hero-description">
+            Run coding tasks in isolated Git worktrees with Claude Code or Codex. Your checks run first; you review every change.
+          </p>
+          <div className="hero-install">
+            <InstallCommand tone="mono" />
+          </div>
+          <div className="hero-actions">
+            <a href="#install" className="primary-link">Get started</a>
+            <a href={GITHUB} target="_blank" rel="noreferrer" className="secondary-link">GitHub ↗</a>
           </div>
         </section>
-        <EngineeringTeam />
-      </div>
-      {children}
-      <ReviewSection />
-      <GettingStarted />
-      <SiteClosing />
+        <HowItWorks />
+        <GettingStarted />
+        <SiteClosing />
+      </main>
     </div>
   );
 }
