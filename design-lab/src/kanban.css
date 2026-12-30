@@ -55,7 +55,7 @@
 .kanban-board {
   border: 1px solid var(--line-strong);
   border-radius: 6px;
-  background: #0d0f13;
+  background: var(--surface);
   overflow: hidden;
 }
 
@@ -63,7 +63,7 @@
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   border-bottom: 1px solid var(--line);
-  background: #13161c;
+  background: #030304;
 }
 
 .kanban-columns h3,
@@ -100,8 +100,8 @@
     90deg,
     transparent 0,
     transparent calc(25% - 1px),
-    rgba(198, 203, 210, 0.08) calc(25% - 1px),
-    rgba(198, 203, 210, 0.08) 25%
+    var(--line) calc(25% - 1px),
+    var(--line) 25%
   );
   align-content: start;
 }
@@ -114,7 +114,7 @@
   padding: 11px 12px;
   border: 1px solid var(--line);
   border-radius: 4px;
-  background: var(--surface);
+  background: #14151b;
   min-width: 0;
   transition: border-color 180ms var(--ease-out), background-color 180ms var(--ease-out);
 }

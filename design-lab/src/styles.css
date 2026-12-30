@@ -54,14 +54,14 @@
   --ivory-dim: oklch(0.94 0.025 100 / 0.62);
   --signal: oklch(0.86 0.13 120);
 
-  /* Monochrome material palette (scoped use: /combined via .theme-mono) */
-  --mono-bg: #0b0c0e;
-  --mono-surface: #17191d;
-  --mono-fg: #f3f3f1;
-  --mono-muted: #a5a8ae;
-  --mono-line: #c6cbd2;
-  --mono-paper: #ecedea;
-  --mono-charcoal: #1f2125;
+  /* Black Satin palette */
+  --mono-bg: #09090b;
+  --mono-surface: #101014;
+  --mono-fg: #f4f4f6;
+  --mono-muted: #8e9097;
+  --mono-line: #3e3f46;
+  --mono-paper: #101014;
+  --mono-charcoal: #f4f4f6;
 
   --background: var(--forest-deep);
   --foreground: var(--ivory);
