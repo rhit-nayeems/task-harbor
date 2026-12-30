@@ -7,7 +7,7 @@ from opus_manager.config import Config
 from opus_manager.decisions import MAX_PER_TASK, context_block, parse_decisions, record, shared_for
 from opus_manager.memory import memory_revision, save_memory, scan_memory
 from opus_manager.orchestrator import ManagerError, Orchestrator
-from tests.test_orchestrator_integration import FakeClaude, init_repo
+from test_orchestrator_integration import FakeClaude, init_repo
 
 
 def test_parse_decisions_reads_the_last_section_and_skips_none():
