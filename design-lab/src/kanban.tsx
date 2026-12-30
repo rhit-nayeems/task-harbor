@@ -191,8 +191,6 @@ export function KanbanWorkflow() {
           ))}
         </div>
       </div>
-
-      <p className="kanban-note">Example run · Changes wait on a local integration branch. Nothing is pushed or merged automatically.</p>
     </section>
   );
 }

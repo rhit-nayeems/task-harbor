@@ -25,8 +25,8 @@ function HeroTerminal() {
   return (
     <div className="hero-term" role="img" aria-label="Example Task Harbor run showing isolated worktrees, checks, a held failing task, and local integration ready for review">
       <div className="hero-term-bar">
-        <span className="hero-term-title">task-harbor · example run</span>
-        <span className="hero-term-meta">local · no push</span>
+        <span className="hero-term-title">task-harbor</span>
+        <span className="hero-term-meta">example run</span>
       </div>
       <div className="hero-term-body">
         <div className="term-row term-cmd">
@@ -80,25 +80,20 @@ export function HarborPage({ children }: { children: ReactNode }) {
           <SiteHeader />
           <div className="site-shell hero-grid">
             <div className="hero-copy hero-enter">
-              <p className="hero-eyebrow">Open source · MIT · Claude Code &amp; Codex</p>
               <h1 id="hero-title">
                 A small engineering team.
                 <span> In your terminal.</span>
               </h1>
               <p className="hero-description">
-                Run Python or TypeScript backlogs, GitHub and Linear issues, or Markdown roadmaps in isolated Git worktrees. Configured checks run before model QA, and you approve every change.
+                Run coding tasks in isolated Git worktrees with Claude Code or Codex. Your checks run first; you review every change.
               </p>
               <div className="hero-install">
                 <InstallCommand tone="mono" />
               </div>
               <div className="hero-actions">
-                <a href="#install" className="primary-link">Try the demo</a>
+                <a href="#install" className="primary-link">Get started</a>
                 <a href={GITHUB} target="_blank" rel="noreferrer" className="secondary-link">GitHub ↗</a>
-                <a href="#workflow" className="secondary-link">How a run works ↓</a>
               </div>
-              <p className="hero-requirements">
-                <code>task-harbor demo</code> needs no API key. Real tasks use your signed-in Claude Code or Codex CLI.
-              </p>
             </div>
             <div className="hero-visual hero-enter hero-enter-late">
               <HeroTerminal />

@@ -20,23 +20,21 @@ export function SiteHeader() {
 }
 
 const ROLES = [
-  ['01', 'Planning', 'Turns backlog items into scoped implementation plans with clear acceptance criteria.'],
-  ['02', 'Implementation', 'Runs one task at a time in its own Git worktree, keeping your working branch untouched.'],
-  ['03', 'Quality assurance', 'Executes your configured tests and checks before model QA runs against the diff.'],
-  ['04', 'Code review', 'Collects passing checkpoints on a local integration branch with pinned evidence for you to inspect.'],
+  ['Planning', 'Turns tasks into plans tied to acceptance criteria.'],
+  ['Implementation', 'Runs one task per Git worktree. Your branch stays untouched.'],
+  ['Checks & QA', 'Runs your test commands before model QA.'],
+  ['Review', 'Collects passing checkpoints locally with pinned evidence.'],
 ];
 
 export function EngineeringTeam() {
   return (
     <section className="site-team site-shell" id="team" aria-labelledby="team-title">
       <div className="section-head">
-        <h2 id="team-title">Four roles, one loop</h2>
-        <p>Powered by your own Claude Code or Codex account. No hosted backend, no hidden pushes.</p>
+        <h2 id="team-title">Four roles</h2>
       </div>
       <div className="team-grid">
-        {ROLES.map(([num, title, body]) => (
+        {ROLES.map(([title, body]) => (
           <article key={title} className="team-card">
-            <span className="role-idx">{num}</span>
             <h3>{title}</h3>
             <p>{body}</p>
           </article>
@@ -107,8 +105,7 @@ export function GettingStarted() {
   return (
     <section className="setup-section site-shell" id="install" aria-labelledby="setup-title">
       <div className="section-head">
-        <h2 id="setup-title">Try it on a small task</h2>
-        <p>Start with the offline demo. For real work, connect a Python or TypeScript repo with tests and a committed baseline.</p>
+        <h2 id="setup-title">Get started</h2>
       </div>
       <ol className="setup-steps">
         <li>
@@ -120,45 +117,45 @@ export function GettingStarted() {
               <Command text="task-harbor demo" />
             </div>
             <p>
-              Requires Python 3.11+ and Git. The demo creates a sample repo, runs a scripted fix with real tests, and writes a review report—no account or model calls. Available on{' '}
-              <a className="text-link" href={PYPI} target="_blank" rel="noreferrer">PyPI</a>. Add <code>[desktop]</code> for the native window.
+              Python 3.11+ and Git. No API key needed for the demo. Available on{' '}
+              <a className="text-link" href={PYPI} target="_blank" rel="noreferrer">PyPI</a>. Add <code>[desktop]</code> for the native app.
             </p>
           </div>
         </li>
         <li>
           <span className="step-count">02</span>
           <div>
-            <h3>Configure your project</h3>
+            <h3>Set up a repo</h3>
             <div className="cmd-stack">
               <Command text="task-harbor setup --profile python" />
             </div>
             <p>
-              Use <code>--profile typescript</code> for npm-based TypeScript repos, or queue tracker tickets with <code>task-harbor import-issue --label harbor</code> (GitHub or Linear) and <code>task-harbor watch --label harbor</code>.
+              Use <code>--profile typescript</code> for npm repos, or <code>import-issue --label harbor</code> for GitHub and Linear.
             </p>
             <a href={GITHUB + '/blob/main/docs/CONFIGURATION.md'} target="_blank" rel="noreferrer" className="text-link">
-              Configuration reference ↗
+              Configuration ↗
             </a>
           </div>
         </li>
         <li>
           <span className="step-count">03</span>
           <div>
-            <h3>Check, run, and review</h3>
+            <h3>Check and run</h3>
             <div className="cmd-stack">
               <Command text="task-harbor check" />
               <Command text="task-harbor preflight --run-checks" />
               <Command text="task-harbor" />
             </div>
             <p>
-              Start a run from the workspace or with <code>task-harbor delegate --task TASK_ID</code>. Review recorded output and diffs before accepting.
+              Or run one task directly with <code>task-harbor delegate --task TASK_ID</code>.
             </p>
           </div>
         </li>
       </ol>
       <div className="setup-help">
-        <p>Command not found? Use <code>python -m task_harbor</code> with the same arguments.</p>
+        <p>Use <code>python -m task_harbor</code> if the command isn’t on PATH.</p>
         <a className="text-link" href={GITHUB + '#quick-start'} target="_blank" rel="noreferrer">
-          Full quick start ↗
+          Quick start ↗
         </a>
       </div>
     </section>
@@ -189,7 +186,7 @@ export function SiteClosing() {
     <>
       <section className="faq-section site-shell" aria-labelledby="faq-title">
         <div className="section-head faq-head">
-          <h2 id="faq-title">Common questions</h2>
+          <h2 id="faq-title">FAQ</h2>
         </div>
         <div className="faq-list">
           {QUESTIONS.map(([q, a]) => (
@@ -205,8 +202,7 @@ export function SiteClosing() {
       </section>
       <section className="contribution-section site-shell" id="contribute">
         <div>
-          <h2>Built in the open</h2>
-          <p>Report bugs, inspect the code, or send a PR for the CLI, checks, or docs.</p>
+          <h2>Contribute</h2>
         </div>
         <nav aria-label="Contribute">
           <a href={GITHUB} target="_blank" rel="noreferrer" className="text-link">Source ↗</a>
