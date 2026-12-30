@@ -47,6 +47,7 @@ export function HarborField() {
       vw.pitch += (clamp(pointer.current.ty, -1, 1) * 0.015 - vw.pitch) * 0.03 * MOTION_SPEED;
     }
     const leave = clamp(window.scrollY / (h * 0.9)); // swell relaxes into lanes as the hero scrolls away
+    if (window.scrollY > h) return; // pause ray-casting when hero is scrolled completely offscreen
     const cell = mobile ? 9 : w > 1700 ? 12 : 11;
     const cw = cell * 0.6;
     const cols = Math.ceil(w / cw), rows = Math.ceil(h / cell);
@@ -186,9 +187,10 @@ export function HarborPage({ children }: { children: ReactNode }) {
     
     <p className="hero-brand display" aria-label="Task Harbor"><span>TASK</span><span>HARBOR</span></p>
     <h1 id="hero-title">A small engineering team.<br/><span>In your terminal.</span></h1>
-    <p className="hero-description">Work through your team’s Python maintenance backlog with Claude Code or Codex. Agents plan, implement, check, and review each task. You decide what gets merged.</p>
-    <div className="hero-actions"><a href="#install" className="primary-link">Set up your team ↗</a><a href="#workflow" className="secondary-link">Explore a run ↓</a></div>
-    <p className="hero-requirements">Uses your authenticated Claude Code or Codex account.</p>
+    <p className="hero-description">Work through Python or TypeScript backlogs, GitHub and Linear issues, or Markdown roadmaps with Claude Code or Codex. Agents plan, implement, check, and review each task in isolated worktrees. You decide what gets merged.</p>
+    <div className="hero-install"><InstallCommand tone="mono"/></div>
+    <div className="hero-actions"><a href="#install" className="primary-link">Try the demo ↗</a><a href={GITHUB} target="_blank" rel="noreferrer" className="secondary-link">GitHub ↗</a><a href="#workflow" className="secondary-link">Explore a run ↓</a></div>
+    <p className="hero-requirements">Run <code>task-harbor demo</code> without an API key. Uses your signed-in Claude Code or Codex CLI for real tasks.</p>
    </div>
   </section>
   <EngineeringTeam/>
