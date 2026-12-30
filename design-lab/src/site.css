@@ -47,21 +47,10 @@ html {
   touch-action: manipulation;
 }
 
-/* ── Top intro band with lightweight ASCII canvas ── */
+/* ── Top intro band ── */
 .site-intro {
   position: relative;
-  isolation: isolate;
   background: var(--bg);
-}
-
-.harbor-canvas {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  z-index: -1;
-  pointer-events: none;
-  mask-image: linear-gradient(to bottom, #000 calc(100% - 96px), transparent);
 }
 
 /* ── Header (solid translucent surface, NO live backdrop-blur) ── */
