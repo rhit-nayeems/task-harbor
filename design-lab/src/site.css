@@ -122,15 +122,12 @@ html {
 .hero-grid {
   position: relative;
   z-index: 1;
-  display: grid;
-  grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
-  gap: 56px;
-  align-items: center;
-  padding-block: 76px 72px;
+  display: block;
+  padding-block: 88px 80px;
 }
 
-.hero-copy,
-.hero-visual {
+.hero-copy {
+  max-width: 680px;
   min-width: 0;
 }
 

@@ -21,57 +21,6 @@ export function useStill() {
   return r;
 }
 
-function HeroTerminal() {
-  return (
-    <div className="hero-term" role="img" aria-label="Example Task Harbor run showing isolated worktrees, checks, a held failing task, and local integration ready for review">
-      <div className="hero-term-bar">
-        <span className="hero-term-title">task-harbor</span>
-        <span className="hero-term-meta">example run</span>
-      </div>
-      <div className="hero-term-body">
-        <div className="term-row term-cmd">
-          <span className="term-p">$</span>
-          <span>task-harbor delegate --task T-101</span>
-        </div>
-        <div className="term-row term-dim">
-          <span>worktree</span>
-          <span>.harbor/wt/T-101 · branch harbor/T-101</span>
-        </div>
-        <div className="term-sep" />
-        <div className="term-row">
-          <span className="dot dot-ok" aria-hidden="true" />
-          <span className="term-id">T-101</span>
-          <span className="term-name">Retry fetch on timeout</span>
-          <span className="term-tag ok">checks + QA</span>
-        </div>
-        <div className="term-row">
-          <span className="dot dot-ok" aria-hidden="true" />
-          <span className="term-id">T-102</span>
-          <span className="term-name">Read TOML config</span>
-          <span className="term-tag ok">checks + QA</span>
-        </div>
-        <div className="term-row">
-          <span className="dot dot-held" aria-hidden="true" />
-          <span className="term-id">T-103</span>
-          <span className="term-name">Round dates across DST</span>
-          <span className="term-tag held">held: test_dst</span>
-        </div>
-        <div className="term-row">
-          <span className="dot dot-ok" aria-hidden="true" />
-          <span className="term-id">T-104</span>
-          <span className="term-name">Document retry option</span>
-          <span className="term-tag ok">checks + QA</span>
-        </div>
-        <div className="term-sep" />
-        <div className="term-row term-foot">
-          <span>3 ready on <code>manager/integration</code></span>
-          <span>1 held</span>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 export function HarborPage({ children }: { children: ReactNode }) {
   return (
     <div className="theme-mono site-root bg-mono-bg text-mono-fg">
@@ -94,9 +43,6 @@ export function HarborPage({ children }: { children: ReactNode }) {
                 <a href="#install" className="primary-link">Get started</a>
                 <a href={GITHUB} target="_blank" rel="noreferrer" className="secondary-link">GitHub ↗</a>
               </div>
-            </div>
-            <div className="hero-visual hero-enter hero-enter-late">
-              <HeroTerminal />
             </div>
           </div>
         </section>
